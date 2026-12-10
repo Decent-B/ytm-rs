@@ -337,7 +337,7 @@ settings-app-icon-named = Biểu tượng ứng dụng: { $name }
 # The app icons' names. "YT Music" and "Fluent" stay as they are.
 settings-app-icon-classic = Cổ điển
 settings-app-icon-smile-ring = Vòng cười
-settings-app-icon-rust-gear = Bánh răng Rust
+settings-app-icon-rust-gear = Bánh răng
 settings-app-icon-waveform = Dạng sóng
 settings-app-icon-record = Đĩa than
 settings-app-icon-lit-line = Đường sáng
