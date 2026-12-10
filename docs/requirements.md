@@ -6,13 +6,17 @@
 
 ## 1. Verbatim
 
-### 1.D — 2026-12-11 (smooth phone layout on the S25+: ⋮ placement, swipes; follow Spotify; motion as smooth as iOS)
+### 1.E — 2026-12-11 (smooth phone layout on the S25+: ⋮ placement, swipes; follow Spotify; motion as smooth as iOS)
 
 > Alo bạn ơi, bạn đọc code repo này, sau đó giúp t điều chỉnh lại giao diện bản mobile mà chúng ta đang dùng một cách mượt mà nhé. Hiện tại có nhiều chi tiết chạy trên điện thoại android mà nó khá là dị về layout (như vị trí các nút 3 chấm, hay là thao tác vuốt...). T đã kết nối máy điện thoại S25+ của t vào và bật debugging qua USB rồi đó.
 
 > Anh cho phép đó, em cứ xử lý thật chuẩn vào nhé. Còn việc giao diện như thế nào, cần xử lý ở đâu, thì bạn học từ Shopify chẳng hạn, research nó thật kỹ, từng chuyển động các thứ thì phải mượt mà như iOS luôn ấy. Chắc họ cũng có design guide hoặc design system ở đâu đó chứ.
 
 > 2. Ừ là Spotify đấy.
+
+### 1.D — 2026-12-11 (keep the yt-dlp fallback on Android)
+
+> T vẫn muốn có đường yt dlp cho nó chuẩn chỉ ấy. T tưởng điện thoại Android nhưu S25+ thì cũng phải có nhân linux chứ nhỉ, sao lại không chạy được ta
 
 ### 1.C — 2026-12-10 (phone layout like Spotify, nothing lost; background playback with notification controls; Google sign-in through mobile UI; file pickers; screen reader later; Android only, ultra-light)
 
