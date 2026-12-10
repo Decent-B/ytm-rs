@@ -12,7 +12,6 @@
 | "Open" (download folder) and other "open in system" actions go through `open.rs`, which runs desktop openers | `src/open.rs` | Not checked | `Intent.ACTION_VIEW` through the bridge | Folder/link opens |
 | No screen reader support | `Cargo.toml` (accesskit is desktop only) | Deferred by the owner (§1.C) | Switch to GameActivity | TalkBack reads the Home screen |
 | Logs go to a file, not logcat | `android/entry.rs` | Enough for now | `android_logger` | `adb logcat` shows ytm_rs lines |
-| Changing the app icon not tried on Samsung's launcher (One UI); checked on the emulator's Pixel launcher only | `android/java/.../Bridge.java` `setIcon` | The S25+ had the app suspended by a bedtime routine that night | Pick an icon on the S25+, look at the home screen and the app list | The home screen icon changes and opens the app |
 | Background logic runs every 500 ms even when paused | `vendor/eframe/src/native/glow_integration.rs` | Simple and reliable; cost not measured | Slow the tick while paused | Battery use measured over 1 h |
 | Eight dead-code warnings on Android (code only desktop uses) | `src/` | Upstream code; silencing it means more diff | `cfg` the items | `cargo ndk check` without warnings |
 
@@ -26,5 +25,6 @@
 | Sign-in not tried with a real account | 2026-12-10 | S25+: owner signed in; sidebar showed Liked Music and their playlists, Home turned personal |
 | Release and arm64 builds not tried; debug APK 195 MB | 2026-12-10: `ABIS=arm64-v8a PROFILE=release android/build.sh` | Release APK 20.5 MB, installs and runs on the S25+ (Android 17) |
 | The first swipe or tap after opening or coming back to the app did nothing | 2026-12-10: egui lets a finger drag a list only once it has seen a touch screen; `raw_input_hook` tells it from the first frame | S25+: first swipe after a fresh start scrolled, twice; first tap after Home → app switched tab |
+| Changing the app icon not tried on Samsung's launcher (One UI) | 2026-12-11: no change needed | S25+ (One UI, Android 17): all 10 icons picked in turn; each time the app stayed open (one process throughout), the app list showed the new icon and it opened the app; also from cold; an update kept the chosen icon; Recents shows one task. A home-screen copy of the icon was not tried |
 | No app icon; Settings › App icon did nothing on Android | 2026-12-11: an adaptive icon per icon (`android/icons.py` → `android/res`), a launcher entry per icon (`activity-alias` → `Launcher` trampoline in its own task), `Bridge.setIcon` | Emulator: Classic on the launcher after install; picking Rust gear, then Duet, changed the home screen icon within 4 s, the app stayed open (same process and task), the new icon opened it, also from cold |
 | File pickers always cancelled | 2026-12-10: Storage Access Framework through `MainActivity` | Settings › Downloads › Change picked `/storage/emulated/0/Music` |
