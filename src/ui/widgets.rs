@@ -1207,6 +1207,20 @@ fn popup_extras(ctx: &egui::Context, id: egui::Id) {
         }
         None => 1.0,
     };
+    #[cfg(target_os = "android")]
+    {
+        // The sheet's scrim, taking the tap that closes it, and the sheet's colour on down
+        // under the navigation bar.
+        let full = ctx.viewport_rect();
+        let scrim = egui::Area::new(id.with("scrim")).order(egui::Order::Foreground).fixed_pos(full.min).show(ctx, |ui| {
+            ui.allocate_rect(full, Sense::click());
+            ui.painter().rect_filled(full, 0.0, theme::shade(0.5));
+            if let Some(r) = ctx.memory(|m| m.area_rect(id)) {
+                ui.painter().rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 1.0), pos2(r.right(), full.bottom())), 0.0, theme::menu_fill());
+            }
+        });
+        ctx.set_sublayer(scrim.response.layer_id, egui::LayerId::new(egui::Order::Foreground, id));
+    }
     let Some(rect) = ctx.memory(|m| m.area_rect(id)) else { return };
     // Set every frame, so the zoom's last frame leaves the menu at full size.
     let c = rect.center().to_vec2();
@@ -1242,28 +1256,42 @@ pub fn modal_extras(ctx: &egui::Context, id: egui::Id) {
 /// A button's menu, in the theme's look.
 pub fn menu_popup<'a>(resp: &Response) -> egui::Popup<'a> {
     popup_extras(&resp.ctx, egui::Popup::default_response_id(resp));
-    egui::Popup::menu(resp).frame(theme::menu_frame(&resp.ctx.global_style()))
+    sheet(egui::Popup::menu(resp).frame(theme::menu_frame(&resp.ctx.global_style())), &resp.ctx)
+}
+
+/// On a phone a menu is a bottom sheet: the screen's width, up from its bottom edge, over a
+/// scrim (in `popup_extras`).
+fn sheet<'a>(p: egui::Popup<'a>, ctx: &egui::Context) -> egui::Popup<'a> {
+    if !cfg!(target_os = "android") {
+        return p;
+    }
+    let safe = ctx.content_rect();
+    let frame = theme::menu_frame(&ctx.global_style())
+        .corner_radius(egui::CornerRadius { nw: 28, ne: 28, sw: 0, se: 0 })
+        .inner_margin(egui::Margin { left: 8, right: 8, top: 20, bottom: 8 })
+        .stroke(egui::Stroke::NONE);
+    p.anchor(egui::PopupAnchor::Position(egui::pos2(safe.center().x, safe.bottom()))).align(egui::RectAlign::TOP).gap(0.0).width(safe.width()).frame(frame)
 }
 
 /// A menu that a right-click anywhere on `resp` opens at the pointer, even over the
 /// buttons and links inside it, which take the click themselves. Any other click on
 /// it closes the menu.
 pub fn right_click_menu<'a>(resp: &Response) -> egui::Popup<'a> {
-    menu_popup(resp)
-        .open_memory(if resp.container_secondary_clicked() {
-            Some(egui::SetOpenCommand::Bool(true))
-        } else if resp.container_clicked() {
-            Some(egui::SetOpenCommand::Bool(false))
-        } else {
-            None
-        })
-        .at_pointer_fixed()
+    let p = menu_popup(resp).open_memory(if resp.container_secondary_clicked() {
+        Some(egui::SetOpenCommand::Bool(true))
+    } else if resp.container_clicked() {
+        Some(egui::SetOpenCommand::Bool(false))
+    } else {
+        None
+    });
+    // A phone's is a bottom sheet, wherever it was pressed.
+    if cfg!(target_os = "android") { p } else { p.at_pointer_fixed() }
 }
 
 /// A right-click menu, in the theme's look.
 pub fn context_popup<'a>(resp: &Response) -> egui::Popup<'a> {
     popup_extras(&resp.ctx, egui::Popup::default_response_id(resp));
-    egui::Popup::context_menu(resp).frame(theme::menu_frame(&resp.ctx.global_style()))
+    sheet(egui::Popup::context_menu(resp).frame(theme::menu_frame(&resp.ctx.global_style())), &resp.ctx)
 }
 
 /// Sets up a menu or dropdown: `width` wide, or as wide as its widest [`menu_action`] or
@@ -1275,6 +1303,8 @@ pub fn menu_body(ui: &mut Ui, width: f32) {
     // themselves, so it is placed at its full width before it shows. After that, it takes
     // the widest the rows asked for in the frame before.
     let widest = if ui.is_sizing_pass() { 0.0 } else { ui.ctx().data(|d| d.get_temp::<(u64, f32)>(widest_id(ui))).map_or(0.0, |(_, w)| w) };
+    // A phone's menu is a sheet across the screen (`sheet`).
+    let width = if cfg!(target_os = "android") { ui.ctx().content_rect().width() - 16.0 } else { width };
     ui.set_width(width.max(widest));
     ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
 }
@@ -1315,7 +1345,9 @@ fn menu_row(ui: &mut Ui, glyph: Option<char>, label: &str, arrow: bool, unlike: 
         let widest = d.get_temp_mut_or_default::<(u64, f32)>(id);
         *widest = (pass, if widest.0 == pass { widest.1.max(need) } else { need });
     });
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width().max(need), m.row_px.max(26.0)), Sense::click());
+    // A finger's 48 on a phone.
+    let row_px = if cfg!(target_os = "android") { 48.0 } else { m.row_px.max(26.0) };
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width().max(need), row_px), Sense::click());
     let response = named(response, label).on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.hovered() {
         ui.painter().rect_filled(rect, theme::menu_row_radius(), theme::glass(m.hover));
@@ -1368,13 +1400,32 @@ pub fn song_menu(ui: &mut Ui, t: &Track, album: Option<&str>, liked: bool, remov
 
 /// The song menu's items, for menus that add their own (now playing's options).
 pub fn song_actions(ui: &mut Ui, t: &Track, album: Option<&str>, liked: bool, remove: Option<&PlaylistRemove>, queued: Option<usize>, acts: &mut Vec<Action>) {
-    if menu_row(ui, Some(icon::HEART), if liked { crate::tr!("ui-unlike") } else { crate::tr!("ui-like-song") }, true, liked.then_some(t)) {
+    // A phone's sheet says which song it's for: the row it came from is under the scrim.
+    #[cfg(target_os = "android")]
+    {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::hover());
+        let art = Rect::from_min_size(r.min + vec2(12.0, 8.0), Vec2::splat(48.0));
+        paint_cover(ui, art, &t.thumbs, 6.0, 1.0);
+        let x = art.right() + 14.0;
+        let w = r.right() - x - 12.0;
+        let sub = match &t.album {
+            Some(a) => format!("{} • {}", t.artist_line(), a.name),
+            None => t.artist_line(),
+        };
+        text_at(ui, pos2(x, art.top() + 4.0), &t.title, theme::semibold(16.0), theme::text(), w);
+        text_at(ui, pos2(x, art.top() + 26.0), &sub, theme::regular(13.5), theme::text_dim(), w);
+        menu_divider(ui);
+        // The first five as icons, as now playing's menu has them: the sheet fits the screen.
+        song_action_icons(ui, t, liked, acts);
+    }
+    let rows = !cfg!(target_os = "android");
+    if rows && menu_row(ui, Some(icon::HEART), if liked { crate::tr!("ui-unlike") } else { crate::tr!("ui-like-song") }, true, liked.then_some(t)) {
         acts.push(Action::Like(t.clone(), !liked));
     }
-    if menu_action(ui, Some(icon::THUMBS_DOWN), crate::tr!("ui-dislike-song")) {
+    if rows && menu_action(ui, Some(icon::THUMBS_DOWN), crate::tr!("ui-dislike-song")) {
         acts.push(Action::Dislike(t.clone()));
     }
-    if menu_action(ui, Some(icon::LIST_PLUS), crate::tr!("ui-add-playlist")) {
+    if rows && menu_action(ui, Some(icon::LIST_PLUS), crate::tr!("ui-add-playlist")) {
         acts.push(Action::AddToPlaylist(vec![t.clone()]));
     }
     if let Some(remove) = remove
@@ -1399,12 +1450,12 @@ pub fn song_actions(ui: &mut Ui, t: &Track, album: Option<&str>, liked: bool, re
     {
         acts.push(Action::SpeedDial(Target::Song(t.clone()), !pinned));
     }
-    if menu_action(ui, None, crate::tr!("ui-copy-link")) {
+    if rows && menu_action(ui, None, crate::tr!("ui-copy-link")) {
         acts.push(Action::Share(Target::Song(t.clone())));
     }
     match crate::downloads::file_for(t) {
         Some(path) => {
-            if menu_action(ui, Some(icon::FOLDER_OPEN), crate::tr!("widget-show-in-folder")) {
+            if rows && menu_action(ui, Some(icon::FOLDER_OPEN), crate::tr!("widget-show-in-folder")) {
                 crate::downloads::show_file(&path);
             }
             // A music video's row finds its song version's file, which is kept under the song's id.
@@ -1413,7 +1464,7 @@ pub fn song_actions(ui: &mut Ui, t: &Track, album: Option<&str>, liked: bool, re
             }
         }
         None => {
-            if menu_action(ui, Some(icon::DOWNLOAD), crate::tr!("settings-download")) {
+            if rows && menu_action(ui, Some(icon::DOWNLOAD), crate::tr!("settings-download")) {
                 acts.push(Action::Download(t.clone()));
             }
         }
@@ -1430,15 +1481,26 @@ pub fn song_action_icons(ui: &mut Ui, t: &Track, liked: bool, acts: &mut Vec<Act
     let w = ((ui.available_width() - 4.0 * gap) / 5.0).floor();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
+        // No hover on a phone to show the tooltip: each says what it is under its icon.
+        let labelled = cfg!(target_os = "android");
         let cell = |ui: &mut Ui, label: &str| {
-            let (r, resp) = ui.allocate_exact_size(vec2(w, 36.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(w, if labelled { 84.0 } else { 36.0 }), Sense::click());
             let resp = named(resp, label).on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand);
             let m = crate::preset::active().app.menu_look;
             if resp.hovered() {
                 ui.painter().rect_filled(r, theme::menu_row_radius(), theme::glass(m.hover));
             }
             let color = if resp.hovered() { theme::text() } else { theme::text_dim() };
-            (r, resp, color)
+            if labelled {
+                // Up to three lines: a translation runs longer than the English.
+                let mut job = egui::text::LayoutJob::simple(label.to_owned(), theme::regular(11.0), color, w - 4.0);
+                job.wrap.max_rows = 3;
+                job.wrap.overflow_character = Some('…');
+                job.halign = egui::Align::Center;
+                let g = ui.fonts_mut(|f| f.layout_job(job));
+                ui.painter().galley(pos2(r.center().x, r.top() + 36.0), g, color);
+            }
+            (Rect::from_center_size(pos2(r.center().x, if labelled { r.top() + 22.0 } else { r.center().y }), Vec2::splat(20.0)), resp, color)
         };
         let label = if liked { crate::tr!("ui-unlike") } else { crate::tr!("ui-like-song") };
         let (r, resp, color) = cell(ui, label);
