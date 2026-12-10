@@ -81,6 +81,19 @@ pub const SPOTIFY_FLAG: &str = "--login-spotify";
 
 /// Show the sign-in window in a child process; `done` is called exactly once.
 pub fn spawn(site: Site, profile_dir: PathBuf, done: impl FnOnce(Outcome) + Send + 'static) {
+    // Android: an Activity with a WebView, not a child process (android/bridge.rs).
+    #[cfg(target_os = "android")]
+    {
+        let _ = profile_dir;
+        crate::android::bridge::sign_in(site.title(), site.start(), site.home(), site.session_cookie(), matches!(site, Site::Google), |cookie, error| {
+            done(match (cookie, error) {
+                (Some(c), _) => Outcome::Cookie(c),
+                (None, Some(e)) => Outcome::Failed(e),
+                (None, None) => Outcome::Cancelled,
+            })
+        });
+    }
+    #[cfg(not(target_os = "android"))]
     std::thread::Builder::new()
         .name("login".into())
         .spawn(move || {

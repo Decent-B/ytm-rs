@@ -7,6 +7,9 @@ use std::{fmt::Debug, time::Duration};
 
 pub use config::*;
 pub use platform::{Error, MediaControls};
+// ytm-rs: the Android backend's ends, for the app's Java bridge.
+#[cfg(target_os = "android")]
+pub use platform::{AndroidUpdate, dispatch, set_sink};
 
 /// The status of media playback.
 #[derive(Clone, PartialEq, Eq, Debug)]

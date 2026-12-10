@@ -2,7 +2,7 @@
 # Builds the Android app: target/android/ytm-rs.apk, signed with the debug key.
 #   android/build.sh                          the emulator (x86_64), dev profile
 #   ABIS="arm64-v8a" PROFILE=release android/build.sh   a phone
-# Needs: rustup targets {x86_64,aarch64}-linux-android, cargo-ndk, the Android SDK
+# Needs: a JDK (javac), rustup targets {x86_64,aarch64}-linux-android, cargo-ndk, the Android SDK
 # (platform 35, build-tools 36) and NDK 28.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -49,7 +49,12 @@ echo "== APK"
 DEBUG_FLAG=()
 [ "$PROFILE" = dev ] && DEBUG_FLAG=(--debug-mode)
 "$BT/aapt2" link -I "$JAR" --manifest "$ROOT/android/AndroidManifest.xml" -o "$WORK/base.apk" "${DEBUG_FLAG[@]}"
-(cd "$WORK" && zip -qr base.apk lib)
+
+echo "== Java"
+mkdir -p "$WORK/classes"
+javac --release 17 -Xlint:-options -classpath "$JAR" -d "$WORK/classes" $(find "$ROOT/android/java" -name '*.java')
+"$BT/d8" --release --min-api 26 --lib "$JAR" --output "$WORK" $(find "$WORK/classes" -name '*.class')
+(cd "$WORK" && zip -qr base.apk lib classes.dex)
 "$BT/zipalign" -f -p 4 "$WORK/base.apk" "$WORK/aligned.apk"
 KS=${KEYSTORE:-$HOME/.android/debug.keystore}
 if [ ! -f "$KS" ]; then

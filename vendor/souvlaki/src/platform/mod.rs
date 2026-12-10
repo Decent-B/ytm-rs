@@ -16,7 +16,13 @@ mod platform;
 #[path = "mpris/mod.rs"]
 mod platform;
 
+// ytm-rs: the app's MediaSession on Android (see android/mod.rs).
+#[cfg(target_os = "android")]
+#[path = "android/mod.rs"]
+mod platform;
+
 #[cfg(all(
+    not(target_os = "android"),
     not(target_os = "linux"),
     not(target_os = "netbsd"),
     not(target_os = "freebsd"),

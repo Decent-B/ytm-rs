@@ -6,6 +6,9 @@ use std::sync::OnceLock;
 
 use android_activity::AndroidApp;
 
+#[path = "bridge.rs"]
+pub mod bridge;
+
 static APP: OnceLock<AndroidApp> = OnceLock::new();
 
 /// The activity, for `NativeOptions::android_app`.
@@ -33,6 +36,7 @@ fn android_main(app: AndroidApp) {
         std::env::set_var("SSL_CERT_FILE", &certs);
     }
     let _ = APP.set(app);
+    crate::android::bridge::init();
     if let Err(e) = crate::main() {
         log::error!("app ended with an error: {e}");
     }
