@@ -4,7 +4,7 @@
 
 ## TL;DR
 
-- **103 dòng ở §1–9.** ✅ 25 đã kiểm trên máy · ☑️ 36 có trong bản Android, chưa kiểm · 🟡 13 một phần · ❌ 17 chưa làm (làm được) · ⛔ 12 không thể hoặc không có nghĩa trên Android.
+- **104 dòng ở §1–9.** ✅ 25 đã kiểm trên máy · ☑️ 36 có trong bản Android, chưa kiểm · 🟡 13 một phần · ❌ 18 chưa làm (làm được) · ⛔ 12 không thể hoặc không có nghĩa trên Android.
 - Phần nghe nhạc cốt lõi đã chạy: phát, phát nền, điều khiển ở thông báo và màn hình khoá, đăng nhập Google, các trang Home, Khám phá, Tìm kiếm, Thư viện, playlist, album, nghệ sĩ, Now Playing, Cài đặt, đổi icon app.
 - Nhiều tính năng dùng chung code với desktop (âm thanh, lời, tải xuống, Cùng nghe…) nên nhiều khả năng chạy, nhưng chưa thử trên điện thoại.
 - Lỗ hổng lớn nhất còn lại: **kéo để sắp xếp** (playlist, hàng đợi), **A-B repeat** (chỉ mở bằng chuột phải), **clipboard** và **mở link** (cả hai mới chạy trong app, chưa ra hệ thống), **Nhận diện bài hát**.
@@ -137,6 +137,7 @@
 | Tự mở khi đăng nhập máy | ⛔ | Từ Android 10, app không được tự mở giao diện từ nền ([Background activity starts](https://developer.android.com/guide/components/activities/background-starts)) |
 | Tự cập nhật | ❌ | Làm được: tải APK từ GitHub release rồi mở trình cài; cần quyền `REQUEST_INSTALL_PACKAGES` |
 | Ghi chú phát hành | ☑️ | |
+| Đường dự phòng yt-dlp (bài giới hạn tuổi khi không có Premium) | ❌ | App tải bản yt-dlp cho Linux x86-64, không chạy được trên điện thoại |
 | Proxy riêng (HTTP, SOCKS5), luồng dự phòng | ☑️ | "Proxy hệ thống" trên Android chỉ đọc biến môi trường, gần như luôn trống |
 | Copy link, mã jam, lời, phiên bản | ❌ | Trên Android egui-winit chỉ giữ clipboard trong app, nên không dán được sang app khác. Cần nối `ClipboardManager` qua bridge |
 | Mở link trong trình duyệt | ❌ | `src/open.rs` giữ lại link và chạy trình mở của desktop. Cần `Intent.ACTION_VIEW` |
