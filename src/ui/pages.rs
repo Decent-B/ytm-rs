@@ -16,7 +16,8 @@ use crate::model::{Card, Link, ShelfKind, Target, Track};
 use crate::theme::{self, icon};
 use crate::ytm::Scope;
 
-const CARD: f32 = 180.0;
+// Two and a bit to a phone's width, so a shelf shows it goes on.
+const CARD: f32 = if cfg!(target_os = "android") { 140.0 } else { 180.0 };
 
 pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     arrive::page(ui.ctx(), app.page_changed);
@@ -590,13 +591,22 @@ fn selection_bar(app: &mut App, ctx: &egui::Context, page: &Page, area: Rect) {
 
 // ------------------------------------------------------------------ home
 
+/// Chips wrapping onto more lines, or on a phone one line that swipes sideways.
+fn chip_row(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui)) {
+    if cfg!(target_os = "android") {
+        egui::ScrollArea::horizontal().id_salt(id).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| ui.horizontal(add));
+    } else {
+        ui.horizontal_wrapped(add);
+    }
+}
+
 fn home(app: &mut App, ui: &mut Ui, now: f64) {
     if let Some(h) = &app.home
         && !h.chips.is_empty()
     {
         ui.add_space(6.0);
         let g = arrive::group(ui, "home-chips");
-        ui.horizontal_wrapped(|ui| {
+        chip_row(ui, "home-chips", |ui| {
             ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
             for (i, c) in h.chips.iter().enumerate() {
                 if arrive::item(ui, g, i, 6.0, |ui| chip(ui, browse_label(&c.title), c.selected)).clicked() {
@@ -1778,7 +1788,7 @@ fn more_link(ui: &mut Ui, label: &str) -> bool {
 fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
     page_title(ui, tr!("nav-library"));
     ui.add_space(12.0);
-    ui.horizontal_wrapped(|ui| {
+    chip_row(ui, "library-tabs", |ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         let podcasts = app.show_podcasts;
         for t in LibTab::ALL.into_iter().filter(|t| podcasts || *t != LibTab::Podcasts) {
@@ -1808,9 +1818,10 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
     let grid = |ui: &mut Ui, cards: &[Card], order: &[usize], pinned: Option<&[String]>, acts: &mut Vec<Action>| {
         let g = arrive::group(ui, "library-grid");
         // Two to a row where two of the usual size don't fit (a phone).
-        let w = if ui.available_width() < 2.0 * CARD + 20.0 { ((ui.available_width() - 16.0) / 2.0).floor() } else { CARD };
+        // shortcut: a tablet gets two huge columns too, until someone runs it on one.
+        let w = if cfg!(target_os = "android") || ui.available_width() < 2.0 * CARD + 20.0 { ((ui.available_width() - 16.0) / 2.0).floor() } else { CARD };
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(if w < CARD { 16.0 } else { 20.0 }, 22.0);
+            ui.spacing_mut().item_spacing = vec2(if w != CARD { 16.0 } else { 20.0 }, 22.0);
             for (k, &i) in order.iter().enumerate() {
                 let pin = pinned.map(|p| matches!(&cards[i].target, Target::Playlist(id) if p.contains(id)));
                 arrive::item(ui, g, k, 16.0, |ui| card(ui, &cards[i], w, false, pin, acts));

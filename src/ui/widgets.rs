@@ -2272,7 +2272,7 @@ pub fn shelf_header_action(ui: &mut Ui, title: &str, strap: Option<&str>, strap_
                         });
                     });
                 }
-                if let Some((left, right)) = arrows {
+                if let Some((left, right)) = arrows.filter(|_| !cfg!(target_os = "android")) {
                     ui.scope(|ui| {
                         if !left && !right {
                             // They keep their room, or the page would shift as they come and go.
