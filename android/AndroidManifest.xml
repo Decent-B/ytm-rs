@@ -13,6 +13,7 @@
 
     <application
         android:label="YT Music"
+        android:icon="@mipmap/ic_classic"
         android:hasCode="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <!-- A NativeActivity: loads libytm_rs.so and calls android_main (android/entry.rs). -->
@@ -22,11 +23,127 @@
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|uiMode">
             <meta-data android:name="android.app.lib_name" android:value="ytm_rs" />
+        </activity>
+        <activity
+            android:name=".Launcher"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <!-- The launcher entry, one per icon of Settings › App icon (src/appicon.rs); the
+             app turns on the chosen one (Bridge.setIcon). Icons from android/icons.py. -->
+        <activity-alias
+            android:name=".Icon_classic"
+            android:targetActivity=".Launcher"
+            android:icon="@mipmap/ic_classic"
+            android:enabled="true"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_official"
+            android:targetActivity=".Launcher"
+            android:icon="@mipmap/ic_official"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_smilering"
+            android:targetActivity=".Launcher"
+            android:icon="@mipmap/ic_smilering"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_gear"
+            android:targetActivity=".Launcher"
+            android:icon="@mipmap/ic_gear"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_wave"
+            android:targetActivity=".Launcher"
+            android:icon="@mipmap/ic_wave"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_vinyl"
+            android:targetActivity=".Launcher"
+            android:icon="@mipmap/ic_vinyl"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_lyrics"
+            android:targetActivity=".Launcher"
+            android:icon="@mipmap/ic_lyrics"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_duet"
+            android:targetActivity=".Launcher"
+            android:icon="@mipmap/ic_duet"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_kawarp"
+            android:targetActivity=".Launcher"
+            android:icon="@mipmap/ic_kawarp"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_fluent"
+            android:targetActivity=".Launcher"
+            android:icon="@mipmap/ic_fluent"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <activity
             android:name=".LoginActivity"
             android:exported="false"

@@ -238,3 +238,12 @@ pub fn keyboard_up() -> bool {
 pub fn to_background() {
     with(|env, _, bridge| env.call_static_method(bridge, "toBackground", "()V", &[]).map(drop));
 }
+
+/// Settings › App icon: the launcher shows `id`'s icon. Whether it changed.
+pub fn set_icon(id: &str) -> bool {
+    with(|env, ctx, bridge| {
+        let id = env.new_string(id)?;
+        env.call_static_method(bridge, "setIcon", "(Landroid/content/Context;Ljava/lang/String;)Z", &[JValue::Object(ctx), JValue::Object(&id)])?.z()
+    })
+    .unwrap_or(false)
+}

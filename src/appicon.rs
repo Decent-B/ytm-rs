@@ -532,7 +532,15 @@ mod shortcuts {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+/// Android: the launcher's entry, one of the manifest's, each with its own icon.
+#[cfg(target_os = "android")]
+mod shortcuts {
+    pub fn sync(v: &super::Variant, _: &std::path::Path) -> anyhow::Result<usize> {
+        Ok(usize::from(crate::android::bridge::set_icon(v.id)))
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos", target_os = "android")))]
 mod shortcuts {
     pub fn sync(_: &super::Variant, _: &std::path::Path) -> anyhow::Result<usize> {
         Ok(0)

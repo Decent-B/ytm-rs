@@ -328,6 +328,7 @@ settings-keep-on-top-wayland-restart-desc = Cửa sổ thay đổi từ lần kh
 ## App icon
 
 settings-app-icon-note-linux = Thay đổi biểu tượng trong menu ứng dụng, trên cửa sổ và trong khay
+settings-app-icon-note-android = Thay đổi biểu tượng trên màn hình chính và trong danh sách ứng dụng
 settings-app-icon-note = Thay đổi biểu tượng trên cửa sổ, thanh tác vụ, khay và menu Bắt đầu
 settings-app-icon = Biểu tượng ứng dụng
 settings-preview = Xem trước

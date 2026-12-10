@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_classic_bg">#FF0000</color>
+    <color name="ic_official_bg">#FF0000</color>
+    <color name="ic_smilering_bg">#FF0000</color>
+    <color name="ic_gear_bg">#161618</color>
+    <color name="ic_wave_bg">#111113</color>
+    <color name="ic_vinyl_bg">#1C1C20</color>
+    <color name="ic_lyrics_bg">#2B1016</color>
+    <color name="ic_duet_bg">#141416</color>
+    <color name="ic_kawarp_bg">#CC3345</color>
+    <color name="ic_fluent_bg">#323036</color>
+</resources>

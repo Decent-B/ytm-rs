@@ -3928,7 +3928,9 @@ fn settings_backdrop(app: &mut App, ui: &mut Ui) {
 /// Settings › App icon.
 fn settings_app_icon(app: &mut App, ui: &mut Ui) {
     // Linux desktops take the icon from the app's menu entry.
-    let (what, more) = if cfg!(target_os = "linux") {
+    let (what, more) = if cfg!(target_os = "android") {
+        (tr!("settings-app-icon-note-android"), "")
+    } else if cfg!(target_os = "linux") {
         (tr!("settings-app-icon-note-linux"), "")
     } else {
         (tr!("settings-app-icon-note"), " A pinned taskbar icon can take a moment to catch up.")
@@ -3939,10 +3941,13 @@ fn settings_app_icon(app: &mut App, ui: &mut Ui) {
             app_icons(app, ui);
             ui.add_space(14.0);
         }
-        divider(ui);
-        setting_row(ui, tr!("settings-preview"), Some(tr!("settings-preview-desc")), |ui| {
-            icon_preview(ui, crate::appicon::get(app.app_icon));
-        });
+        // A taskbar and a tray: a phone has neither, and its launcher shows the icon itself.
+        if !cfg!(target_os = "android") {
+            divider(ui);
+            setting_row(ui, tr!("settings-preview"), Some(tr!("settings-preview-desc")), |ui| {
+                icon_preview(ui, crate::appicon::get(app.app_icon));
+            });
+        }
     });
 }
 
@@ -4393,7 +4398,14 @@ fn network(app: &mut App, ui: &mut Ui) {
 fn app_icons(app: &mut App, ui: &mut Ui) {
     let gap = 12.0;
     let avail = ui.available_width();
-    let cols = if avail + gap >= 5.0 * (92.0 + gap) { 5.0 } else { 2.0 };
+    let cols = if avail + gap >= 5.0 * (92.0 + gap) {
+        5.0
+    } else if cfg!(target_os = "android") {
+        // A phone fits three: two would make the ten a long column.
+        3.0
+    } else {
+        2.0
+    };
     let w = ((avail + gap) / cols - gap).floor();
     let mut picked = None;
     ui.scope(|ui| {

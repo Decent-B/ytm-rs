@@ -352,6 +352,7 @@ settings-keep-on-top-wayland-restart-desc = The window changes from the next sta
 ## App icon
 
 settings-app-icon-note-linux = Changes the icon in the app menu, on the window and in the tray
+settings-app-icon-note-android = Changes the icon on the home screen and in the app list
 settings-app-icon-note = Changes the icon on the window, taskbar, tray and Start menu
 settings-app-icon = App icon
 settings-preview = Preview

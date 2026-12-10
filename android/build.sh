@@ -48,7 +48,8 @@ done
 echo "== APK"
 DEBUG_FLAG=()
 [ "$PROFILE" = dev ] && DEBUG_FLAG=(--debug-mode)
-"$BT/aapt2" link -I "$JAR" --manifest "$ROOT/android/AndroidManifest.xml" -o "$WORK/base.apk" "${DEBUG_FLAG[@]}"
+"$BT/aapt2" compile --dir "$ROOT/android/res" -o "$WORK/res.zip"
+"$BT/aapt2" link -I "$JAR" --manifest "$ROOT/android/AndroidManifest.xml" -o "$WORK/base.apk" "$WORK/res.zip" "${DEBUG_FLAG[@]}"
 
 echo "== Java"
 mkdir -p "$WORK/classes"
