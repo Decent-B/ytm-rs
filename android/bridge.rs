@@ -1,12 +1,12 @@
 //! Android: calls into the app's Java (android/java/.../Bridge.java), and the native
-//! methods it calls back: media buttons, sign-in results, picked files.
+//! methods it calls back: media buttons, sign-in results, picked files, the system bars' room.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use jni::objects::{GlobalRef, JClass, JObject, JObjectArray, JString, JValue};
+use jni::objects::{GlobalRef, JClass, JIntArray, JObject, JObjectArray, JString, JValue};
 use jni::sys::{jint, jlong};
 use jni::{JNIEnv, JavaVM, NativeMethod};
 
@@ -53,8 +53,16 @@ pub fn init() {
                 NativeMethod { name: "mediaCommand".into(), sig: "(IJ)V".into(), fn_ptr: media_command as *mut _ },
                 NativeMethod { name: "loginDone".into(), sig: "(JLjava/lang/String;Ljava/lang/String;)V".into(), fn_ptr: login_done as *mut _ },
                 NativeMethod { name: "picked".into(), sig: "(J[Ljava/lang/String;)V".into(), fn_ptr: picked as *mut _ },
+                NativeMethod { name: "insetsChanged".into(), sig: "(IIIII)V".into(), fn_ptr: insets_changed as *mut _ },
             ],
         )?;
+        // Any that came before the natives were there.
+        let last = JIntArray::from(env.get_static_field(&class, "insets", "[I")?.l()?);
+        let mut px = [0; 5];
+        env.get_int_array_region(&last, 0, &mut px)?;
+        for (to, v) in INSETS.iter().zip(px) {
+            to.store(v, Ordering::Relaxed);
+        }
         Ok((env.new_global_ref(&context)?, env.new_global_ref(&class)?))
     })();
     drop(env);
@@ -196,4 +204,37 @@ extern "system" fn picked(mut env: JNIEnv, _class: JClass, id: jlong, paths: JOb
     if let Some(tx) = PICKS.lock().unwrap().remove(&id) {
         let _ = tx.send(list);
     }
+}
+
+/// The system bars' room at the window's edges, in pixels: left, top, right, bottom; then the keyboard's.
+static INSETS: [AtomicI32; 5] = [const { AtomicI32::new(0) }; 5];
+
+extern "system" fn insets_changed(_env: JNIEnv, _class: JClass, left: jint, top: jint, right: jint, bottom: jint, keyboard: jint) {
+    for (to, v) in INSETS.iter().zip([left, top, right, bottom, keyboard]) {
+        to.store(v, Ordering::Relaxed);
+    }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// The app's egui context, to draw again when the insets change.
+static CTX: OnceLock<egui::Context> = OnceLock::new();
+
+/// The room the system bars and the keyboard take, in points, for egui to keep its content clear of.
+pub fn safe_area(ctx: &egui::Context) -> egui::SafeAreaInsets {
+    let ppp = ctx.pixels_per_point();
+    CTX.get_or_init(|| ctx.clone());
+    let [l, t, r, b, k] = INSETS.each_ref().map(|v| v.load(Ordering::Relaxed) as f32 / ppp);
+    egui::SafeAreaInsets(egui::epaint::MarginF32 { left: l, right: r, top: t, bottom: b.max(k) })
+}
+
+/// The keyboard is up.
+pub fn keyboard_up() -> bool {
+    INSETS[4].load(Ordering::Relaxed) > INSETS[3].load(Ordering::Relaxed)
+}
+
+/// Sends the app to the background, as Back on an app's first screen does.
+pub fn to_background() {
+    with(|env, _, bridge| env.call_static_method(bridge, "toBackground", "()V", &[]).map(drop));
 }

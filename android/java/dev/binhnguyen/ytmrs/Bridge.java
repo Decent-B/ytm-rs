@@ -14,6 +14,26 @@ public final class Bridge {
     static native void loginDone(long id, String cookie, String error);
     /** A pick ended: the picked files' paths, or null when it was cancelled. */
     static native void picked(long id, String[] paths);
+    /** The system bars' room at the window's edges, and the keyboard's at the bottom, in pixels. */
+    static native void insetsChanged(int left, int top, int right, int bottom, int keyboard);
+
+    /** The last insets, for Rust to read once it's registered the natives. */
+    static volatile int[] insets = new int[5];
+
+    /** Back on the first screen: to the background, the app still running. */
+    public static void toBackground() {
+        Activity activity = MainActivity.current;
+        if (activity != null) activity.runOnUiThread(() -> activity.moveTaskToBack(true));
+    }
+
+    static void setInsets(int left, int top, int right, int bottom, int keyboard) {
+        insets = new int[] {left, top, right, bottom, keyboard};
+        try {
+            insetsChanged(left, top, right, bottom, keyboard);
+        } catch (UnsatisfiedLinkError e) {
+            // Rust hasn't registered it yet: it reads `insets` when it does.
+        }
+    }
 
     static final int PLAY = 0, PAUSE = 1, TOGGLE = 2, NEXT = 3, PREVIOUS = 4, STOP = 5, SEEK_TO = 6, RAISE = 7;
 

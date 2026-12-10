@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.view.WindowInsets;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -27,6 +28,17 @@ public class MainActivity extends NativeActivity {
     protected void onCreate(android.os.Bundle state) {
         current = this;
         super.onCreate(state);
+        // The app draws under the system bars: egui keeps its content clear of them, and of the keyboard.
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((v, in) -> {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                android.graphics.Insets ime = in.getInsets(WindowInsets.Type.ime());
+                Bridge.setInsets(bars.left, bars.top, bars.right, bars.bottom, ime.bottom);
+            } else {
+                Bridge.setInsets(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(), in.getSystemWindowInsetRight(), in.getStableInsetBottom(), in.getSystemWindowInsetBottom());
+            }
+            return v.onApplyWindowInsets(in);
+        });
     }
 
     @Override
