@@ -1368,7 +1368,8 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                         ui.label(RichText::new(kind.to_uppercase()).font(theme::semibold(12.0)).color(theme::text_dim()));
                     }
                 }
-                ui.label(RichText::new(&c.title).font(theme::weighted(look.app.header_title_weight, look.app.header_title_px)).color(theme::text()));
+                let px = if stacked { look.app.header_title_px.min(30.0) } else { look.app.header_title_px };
+                ui.label(RichText::new(&c.title).font(theme::weighted(look.app.header_title_weight, px)).color(theme::text()));
                 ui.add_space(2.0);
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
                 widgets::linked_text(ui, r.min, &c.byline(), &c.artists, theme::regular(15.0), theme::text_dim(), r.width(), acts);
@@ -2258,6 +2259,14 @@ pub(super) fn settings_sheet(app: &mut App, ctx: &egui::Context, region: Rect) {
     // The sheet stops above the player bar so the bar stays usable, but its scrim covers the
     // whole window so the bar does not remain visually bright under Settings.
     ctx.layer_painter(layer).rect_filled(ctx.content_rect(), 0.0, theme::shade(0.45 * e));
+    // A phone's sheet goes on down under the navigation bar, in its own colour.
+    #[cfg(target_os = "android")]
+    {
+        let [r, g, b, _] = super::notes::surface().fill.to_srgba_unmultiplied();
+        let mut p = ctx.layer_painter(layer);
+        p.set_clip_rect(ctx.viewport_rect());
+        p.rect_filled(Rect::from_min_max(pos2(region.left(), region.bottom()), ctx.viewport_rect().max), 0.0, Color32::from_rgb(r, g, b).gamma_multiply(e));
+    }
     egui::Area::new(egui::Id::unique("settings-sheet")).order(egui::Order::Middle).fixed_pos(region.min).constrain(false).show(ctx, |ui| {
         ui.set_clip_rect(region);
         // The app shows through, dimmed, and a click on it closes Settings.
@@ -5135,17 +5144,23 @@ fn setting_row_response(ui: &mut Ui, title: &str, desc: Option<&str>, control_w:
     // A control wider than its room (a long button label, in some languages) takes
     // more, as wide as it was last frame, so the text never runs under it.
     let drawn = ui.scope_id().with(("setting-control", title));
-    let control_w = control_w.max(ui.data(|d| d.get_temp::<f32>(drawn)).unwrap_or(0.0));
-    let text_w = (w - control_w - 20.0).max(200.0);
+    let last = ui.data(|d| d.get_temp::<f32>(drawn));
+    // On a phone the control takes what it took last frame (a switch, not the 210 a menu
+    // needs), and one that leaves the text too little room goes under it.
+    let narrow = w < 560.0;
+    let control_w = if narrow { last.unwrap_or(control_w) } else { control_w.max(last.unwrap_or(0.0)) };
+    let stacked = narrow && w - control_w - 20.0 < 170.0;
+    let text_w = if stacked { w } else { (w - control_w - 20.0).max(if narrow { 120.0 } else { 200.0 }) };
     let base = widgets::ui_base();
     let title_g = widgets::galley_based(ui, title, theme::semibold(14.5), theme::text(), text_w, base);
     // Up to three lines, and as many again for each line the description starts itself.
     let desc_g = desc.map(|d| widgets::galley_wrapped_based(ui, d, theme::regular(12.5), theme::text_dim(), text_w, 3 * (1 + d.matches('\n').count()), base));
     let text_h = title_g.size().y + desc_g.as_ref().map_or(0.0, |g| g.size().y + 3.0);
-    let h = (text_h + 26.0).max(58.0);
+    const STACKED_CONTROL_H: f32 = 40.0;
+    let h = if stacked { text_h + 26.0 + 8.0 + STACKED_CONTROL_H } else { (text_h + 26.0).max(58.0) };
     let (rect, row) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
     let fade = if ui.is_enabled() { 1.0 } else { 0.45 };
-    let top = rect.center().y - text_h / 2.0;
+    let top = if stacked { rect.top() + 13.0 } else { rect.center().y - text_h / 2.0 };
     // In a right-to-left language, the text starts at the right of its column.
     let x = |g: &egui::Galley| if base.is_some() { rect.left() + text_w - g.size().x } else { rect.left() };
     let title_pos = pos2(x(&title_g), top);
@@ -5154,11 +5169,15 @@ fn setting_row_response(ui: &mut Ui, title: &str, desc: Option<&str>, control_w:
         let desc_pos = pos2(x(&g), top + title_g.size().y + 3.0);
         widgets::galley_tipped(ui, desc_pos, g, theme::with_alpha(theme::text_dim(), fade), d);
     }
-    let ctl = Rect::from_min_max(pos2(rect.left() + text_w + 20.0, rect.top()), rect.max);
+    let ctl = if stacked {
+        Rect::from_min_max(pos2(rect.left(), top + text_h + 8.0), pos2(rect.right(), top + text_h + 8.0 + STACKED_CONTROL_H))
+    } else {
+        Rect::from_min_max(pos2(rect.left() + text_w + 20.0, rect.top()), rect.max)
+    };
     let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ctl).layout(egui::Layout::right_to_left(egui::Align::Center)));
     control(&mut cui);
     let used = cui.min_rect().width();
-    if used > control_w + 0.5 {
+    if if narrow { last.is_none_or(|l| (l - used).abs() > 0.5) } else { used > control_w + 0.5 } {
         ui.data_mut(|d| d.insert_temp(drawn, used));
         ui.ctx().request_repaint();
     }

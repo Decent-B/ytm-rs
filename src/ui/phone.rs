@@ -72,10 +72,15 @@ fn tab(ctx: &egui::Context, page: &Page) -> Tab {
 
 /// How tall the mini player and the tabs are together, the system's navigation bar not counted.
 pub(super) fn dock_h(app: &App) -> f32 {
-    if crate::android::bridge::keyboard_up() {
+    if docked_away(app) {
         return 0.0;
     }
     TABS_H + if app.current().is_some() { MINI_H + MINI_GAP } else { 0.0 }
+}
+
+/// The keyboard covers the dock, as it does in other apps, and Settings, a screen of its own.
+fn docked_away(app: &App) -> bool {
+    crate::android::bridge::keyboard_up() || app.settings_open
 }
 
 fn account_id() -> egui::Id {
@@ -105,7 +110,7 @@ pub(super) fn frame(app: &mut App, ui: &mut Ui, now: f64) {
     page_ui.set_clip_rect(Rect::from_min_max(page_rect.min, pos2(full.right(), bottom)));
     super::pages::page(app, &mut page_ui, now);
 
-    if !keyboard {
+    if !docked_away(app) {
         dock(app, ui, Rect::from_min_max(pos2(screen.left(), dock_top), pos2(screen.right(), full.bottom())), screen.bottom(), tab);
     }
     account_sheet(app, &ctx, full, screen);
