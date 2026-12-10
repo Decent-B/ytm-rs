@@ -120,8 +120,8 @@ pub(super) fn back(app: &mut App, ctx: &egui::Context) {
     let sheet = ctx.data(|d| d.get_temp::<bool>(account_id())).unwrap_or(false);
     if sheet {
         ctx.data_mut(|d| d.insert_temp(account_id(), false));
-    } else if app.dialog.is_some() || egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.top_modal_layer()).is_some() {
-        // Their own Esc closes them, drawn after this.
+    } else if app.dialog.is_some() || egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.top_modal_layer()).is_some() || app.selection.active {
+        // Their own Esc closes them (and select mode), drawn after this.
         ctx.input_mut(|i| i.events.push(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }));
     } else if app.np_open && !app.fullscreen && app.np_tab != super::NpTab::Art {
         app.np_tab = super::NpTab::Art;

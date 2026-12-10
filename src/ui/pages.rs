@@ -540,11 +540,12 @@ fn selection_bar(app: &mut App, ctx: &egui::Context, page: &Page, area: Rect) {
             egui::Frame::new()
                 .fill(theme::menu_fill_solid())
                 .corner_radius(ui.visuals().menu_corner_radius)
-                .inner_margin(egui::Margin { left: 20, right: 10, top: 8, bottom: 8 })
+                // A phone's is as wide as the screen allows: its buttons are tight.
+                .inner_margin(if cfg!(target_os = "android") { egui::Margin { left: 14, right: 4, top: 6, bottom: 6 } } else { egui::Margin { left: 20, right: 10, top: 8, bottom: 8 } })
                 .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: theme::shade(0.45) })
                 .show(ui, |ui| {
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.spacing_mut().item_spacing.x = if cfg!(target_os = "android") { 0.0 } else { 8.0 };
                         let count = if picked.is_empty() { crate::tr!("ui-select-songs").to_owned() } else { tr!("ui-selected-count", count = picked.len()) };
                         ui.label(RichText::new(count).font(theme::semibold(14.0)).color(theme::text()));
                         ui.add_space(10.0);
@@ -1304,7 +1305,10 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     // Your own playlist's cover opens Edit playlist, where its picture changes too.
     let editable = app.logged_in && !is_album && c.owned && !matches!(id, "LM" | "SE");
     let preview = is_album && !c.thumbs.is_empty();
-    ui.horizontal_top(|ui| {
+    // On a phone the cover goes over the rest, in the middle, rather than beside it.
+    let stacked = ui.available_width() < 560.0;
+    let layout = if stacked { egui::Layout::top_down(egui::Align::Center) } else { egui::Layout::left_to_right(egui::Align::Min) };
+    ui.with_layout(layout, |ui| {
         let (img, img_resp) = ui.allocate_exact_size(Vec2::splat(232.0), if editable || preview { Sense::click() } else { Sense::hover() });
         let img = if look.app.header_art_hover != 1.0 { Rect::from_center_size(img.center(), img.size() * (1.0 + (look.app.header_art_hover - 1.0) * theme::anim_bool(ui.ctx(), "header-art-h", img_resp.hovered(), 0.2))) } else { img };
         let [sy, sb, sa] = look.app.header_art_shadow.unwrap_or([0.0, 40.0, 0.5]);
@@ -1318,6 +1322,11 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             if h > 0.0 {
                 ui.painter().rect_filled(img, theme::card_radius() + 2.0, theme::shade(0.45 * h));
                 super::vector::pencil(ui, img.center(), 36.0, theme::with_alpha(Color32::WHITE, h));
+            } else if stacked {
+                // No hover on a touch screen: the pencil stays in the corner.
+                let at = img.right_bottom() - vec2(24.0, 24.0);
+                ui.painter().circle_filled(at, 18.0, theme::shade(0.6));
+                super::vector::pencil(ui, at, 18.0, Color32::WHITE);
             }
             if resp.clicked() {
                 acts.push(Action::EditPlaylist);
@@ -1330,10 +1339,10 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                 acts.push(Action::PreviewAlbumCover(c.thumbs.clone()));
             }
         }
-        ui.add_space(26.0);
+        ui.add_space(if stacked { 0.0 } else { 26.0 });
         ui.vertical(|ui| {
             let full = ui.available_width();
-            ui.add_space(24.0);
+            ui.add_space(if stacked { 12.0 } else { 24.0 });
             ui.vertical(|ui| {
                 ui.set_max_width(full.min(760.0));
                 let kind = if is_album { tr!("ui-album") } else if c.is_show() { tr!("ui-podcast") } else { tr!("transfer-playlist") };
@@ -1798,11 +1807,13 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
     // `pinned`: on Library › Playlists, where playlists are pinned.
     let grid = |ui: &mut Ui, cards: &[Card], order: &[usize], pinned: Option<&[String]>, acts: &mut Vec<Action>| {
         let g = arrive::group(ui, "library-grid");
+        // Two to a row where two of the usual size don't fit (a phone).
+        let w = if ui.available_width() < 2.0 * CARD + 20.0 { ((ui.available_width() - 16.0) / 2.0).floor() } else { CARD };
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(20.0, 22.0);
+            ui.spacing_mut().item_spacing = vec2(if w < CARD { 16.0 } else { 20.0 }, 22.0);
             for (k, &i) in order.iter().enumerate() {
                 let pin = pinned.map(|p| matches!(&cards[i].target, Target::Playlist(id) if p.contains(id)));
-                arrive::item(ui, g, k, 16.0, |ui| card(ui, &cards[i], CARD, false, pin, acts));
+                arrive::item(ui, g, k, 16.0, |ui| card(ui, &cards[i], w, false, pin, acts));
             }
         });
     };
