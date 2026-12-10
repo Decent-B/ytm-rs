@@ -13,7 +13,7 @@ bytes = "1.12.1"
 crossbeam-channel = "0.5.17"
 directories = "6.0.0"
 discord-rich-presence = "1.1.0"
-eframe = { version = "0.37", default-features = false, features = ["glow", "wgpu_no_default_features", "default_fonts", "system_fonts", "links", "clipboard", "accesskit", "persistence", "wayland", "x11"] }
+eframe = { version = "0.37", default-features = false, features = ["glow", "wgpu_no_default_features", "default_fonts", "system_fonts", "links", "clipboard", "persistence", "wayland", "x11"] }
 egui = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "sink"] }
 egui_extras = { version = "0.37.0", default-features = false, features = ["image"] }
@@ -40,8 +40,6 @@ souvlaki = "0.8.3"
 tao = "0.37.1"
 tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
 wry = "0.57.0"
-rfd = "0.17.2"
-tray-icon = "0.26.1"
 url = "2.5.8"
 # The opt-in renderer: Vulkan, Metal on macOS (renderer.rs).
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "metal"] }
@@ -120,6 +118,23 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # Recognize song: recording what plays (capture.rs). Newer than rodio's own cpal, for its
 # fixed macOS tap (cpal#1123).
 cpal = "0.18.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Android port (android/): the window comes from NativeActivity, and OpenSSL is built in
+# as on Linux, since Android ships none for native code.
+eframe = { version = "0.37", default-features = false, features = ["android-native-activity"] }
+# The activity handed to `android_main` (android/entry.rs); winit's own.
+android-activity = "0.6"
+openssl = { version = "0.10", features = ["vendored"] }
+# QuickJS ships no prebuilt bindings for Android targets: generate them.
+rquickjs = { version = "0.14.0", features = ["bindgen"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# Desktop only: Android stands in for them with android/stubs/.
+tray-icon = "0.26.1"
+# Screen readers: eframe has them on Android only with GameActivity, not NativeActivity.
+eframe = { version = "0.37", default-features = false, features = ["accesskit"] }
+rfd = "0.17.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

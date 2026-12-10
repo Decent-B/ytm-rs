@@ -59,6 +59,7 @@ mod stream;
 mod theme;
 mod transfer;
 mod translate;
+#[cfg_attr(target_os = "android", path = "../android/stubs/tray.rs")]
 mod tray;
 mod turnstile;
 mod ui;
@@ -69,6 +70,16 @@ mod ytdlp;
 mod ytm;
 mod vault;
 mod ytmapi;
+
+// Desktop-only crates, and what stands in for them on Android (android/stubs/).
+#[cfg(not(target_os = "android"))]
+use ::rfd;
+#[cfg(target_os = "android")]
+#[path = "../android/stubs/rfd.rs"]
+mod rfd;
+#[cfg(target_os = "android")]
+#[path = "../android/entry.rs"]
+mod android;
 
 use std::sync::{Arc, OnceLock};
 
@@ -195,6 +206,8 @@ fn main() -> eframe::Result {
             ..Default::default()
         },
         wgpu_options: renderer::wgpu_options(),
+        #[cfg(target_os = "android")]
+        android_app: android::app(),
         ..Default::default()
     };
 
