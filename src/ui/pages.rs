@@ -1635,7 +1635,9 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     if scrim > 0.002 {
         super::shell::picture_wash(ui.painter(), hero, egui::CornerRadius::same(theme::corner(14.0) as u8), theme::corner(14.0), egui::Rangef::new(base.y - 210.0, base.y - 110.0), 0.0, scrim);
     }
-    ui.painter().text(base - vec2(0.0, 44.0), Align2::LEFT_BOTTOM, &a.name, theme::bold(58.0), Color32::WHITE);
+    // Smaller on a phone, and cut short rather than run off the banner.
+    let name = widgets::galley(ui, &a.name, theme::bold(if w < 560.0 { 40.0 } else { 58.0 }), Color32::WHITE, hero.right() - base.x - 16.0);
+    ui.painter().galley(base - vec2(0.0, 44.0 + name.size().y), name, Color32::WHITE);
     let numbers: Vec<String> = [
         a.subscribers.map(|s| crate::tr!("status-subscribers", count = s, shown = crate::i18n::decimal(&compact(s)))),
         a.monthly_audience.map(|m| crate::tr!("status-monthly-audience", count = m, shown = crate::i18n::decimal(&compact(m)))),
@@ -1644,11 +1646,12 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     .flatten()
     .collect();
     if !numbers.is_empty() {
-        ui.painter().text(base - vec2(0.0, 18.0), Align2::LEFT_BOTTOM, numbers.join(" • "), theme::regular(14.0), theme::text_dim());
+        let line = widgets::galley(ui, &numbers.join(" • "), theme::regular(14.0), theme::text_dim(), hero.right() - base.x - 16.0);
+        ui.painter().galley(base - vec2(0.0, 18.0 + line.size().y), line, theme::text_dim());
     }
     ui.add_space(18.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
         play_pill(ui, acts, &Target::Artist(id.to_owned()), &header_tracks, &app.find, &app.page);
         if pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked() && !header_tracks.is_empty() {
             acts.push(Action::Shuffle(header_tracks.clone()));
@@ -1666,15 +1669,16 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     });
     if !top.is_empty() {
         ui.add_space(26.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(if uploaded { crate::tr!("nav-songs") } else { crate::tr!("nav-top-songs") }).font(theme::bold(24.0)).color(theme::text()));
-            if let Some(pl) = &a.top_playlist {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if pill(ui, crate::tr!("nav-show-all"), None, false).clicked() {
-                        acts.push(Action::Open(Target::Playlist(pl.clone())));
-                    }
-                });
+        // Show all first, so a long title (a translation's, on a phone) is cut short before it.
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 36.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(pl) = &a.top_playlist
+                && pill(ui, crate::tr!("nav-show-all"), None, false).clicked()
+            {
+                acts.push(Action::Open(Target::Playlist(pl.clone())));
             }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(if uploaded { crate::tr!("nav-songs") } else { crate::tr!("nav-top-songs") }).font(theme::bold(24.0)).color(theme::text())).truncate());
+            });
         });
         ui.add_space(12.0);
         let plays_col = top.iter().take(5).any(|t| t.plays.is_some());
