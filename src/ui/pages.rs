@@ -872,6 +872,10 @@ pub(super) fn page_title(ui: &mut Ui, title: &str) {
 // ------------------------------------------------------------------ search
 
 fn search(app: &mut App, ui: &mut Ui, q: &str, now: f64) {
+    // Nothing searched yet (the phone's Search tab): the box and its recent searches are all.
+    if q.trim().is_empty() {
+        return;
+    }
     let pick = super::transfer::pick_banner(app, ui);
     if let Some(section) = app.search_all_shown() {
         search_all(app, ui, q, section, pick, now);

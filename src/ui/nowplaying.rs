@@ -37,7 +37,8 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
         }
         return;
     }
-    let screen = ctx.content_rect();
+    // On a phone it covers the system bars too, keeping its content clear of them.
+    let screen = if cfg!(target_os = "android") { ctx.viewport_rect() } else { ctx.content_rect() };
     // One sheet the size of the window, coming up from its bottom edge. The player bar
     // stays over it (on its own layer, above this one), so it slides up behind the bar,
     // and around a floating bar it shows the whole way.
@@ -65,6 +66,15 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
             }
             // Swallow input so the page underneath doesn't react.
             let sheet_id = ui.allocate_rect(shown, Sense::click_and_drag()).id;
+            #[cfg(target_os = "android")]
+            if video_only.is_none() {
+                backdrop(app, ui, sheet, shown, now, None);
+                super::phone::now_playing(app, ui, sheet, now);
+                if t >= 1.0 {
+                    super::bar_swipe::swipe(app, ctx, sheet, "now-playing", Some(sheet_id));
+                }
+                return;
+            }
             if let Some(video) = &video_only {
                 video_fullscreen(app, ui, rect, video, now);
                 return;
@@ -101,7 +111,7 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
 
 /// A full-bleed cover behind the lyrics-only layout (reCover): it's there for the panel.
 #[derive(Clone, Copy)]
-struct BehindPanel {
+pub(super) struct BehindPanel {
     /// On a wide window it fills the height on the left, the panel beside it; else the whole window.
     beside: bool,
     /// How much of it shows: it leaves with the panel, for the cover on its own in the middle.
@@ -121,7 +131,7 @@ fn behind_panel(app: &App, ctx: &egui::Context, area: Rect, now: f64) -> Option<
 }
 
 /// Now playing's background laid out over `rect`, drawn only inside `clip`.
-fn backdrop(app: &mut App, ui: &mut Ui, rect: Rect, clip: Rect, now: f64, behind: Option<BehindPanel>) {
+pub(super) fn backdrop(app: &mut App, ui: &mut Ui, rect: Rect, clip: Rect, now: f64, behind: Option<BehindPanel>) {
     use crate::preset::BgMode;
     let look = app.look();
     let b = &look.background;
@@ -340,24 +350,7 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
         fullscreen_progress(app, ui, ui.ctx().content_rect(), look.now_playing.fullscreen_progress_px);
     }
     np_content(app, ui, content, &track, video.as_ref(), video_lyrics, no_lyrics, now);
-    // A song gets the switch too once its music video is found (or is playing). Songs, not
-    // music videos, with videos off: no switch on a song, and no music video looked up for
-    // it, unless this play already chose a side. A music video keeps its own: it's the only
-    // way from its song back to the video, and the switch's choice for this play keeps it
-    // there after Song.
-    // A song standing in for a liked video is that video's too, as a music video is.
-    let songs_only = app.play_songs && !app.show_video && track.stands_for.is_none();
-    // Looked up only where the switch could show because of it, as before.
-    let song_video_found = look.now_playing.show_video_switch
-        && !app.jam.active()
-        && !track.has_video()
-        && !songs_only
-        && app.video_choice().is_none()
-        && app.playing_as().is_none()
-        && app.song_video().is_some();
-    let switch = look.now_playing.show_video_switch
-        && super::playback::shows_video_switch(songs_only, app.video_choice(), track.has_video(), app.playing_as().is_some(), song_video_found, app.jam.active());
-    if switch {
+    if switch_shown(app, &track) {
         song_video_switch(app, ui, header);
     }
     // Its actions (like, download, share…) are for what's heard: a song version
@@ -407,6 +400,28 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
         let (w, focused) = header_extras(app, ui, full_w, t, t, false, no_lyrics, video_mode);
         ui.ctx().data_mut(|d| d.insert_temp(id, (w, focused)));
     });
+}
+
+/// The Song/Video switch shows for `track`.
+pub(super) fn switch_shown(app: &mut App, track: &crate::model::Track) -> bool {
+    let look = app.look();
+    // A song gets the switch too once its music video is found (or is playing). Songs, not
+    // music videos, with videos off: no switch on a song, and no music video looked up for
+    // it, unless this play already chose a side. A music video keeps its own: it's the only
+    // way from its song back to the video, and the switch's choice for this play keeps it
+    // there after Song.
+    // A song standing in for a liked video is that video's too, as a music video is.
+    let songs_only = app.play_songs && !app.show_video && track.stands_for.is_none();
+    // Looked up only where the switch could show because of it, as before.
+    let song_video_found = look.now_playing.show_video_switch
+        && !app.jam.active()
+        && !track.has_video()
+        && !songs_only
+        && app.video_choice().is_none()
+        && app.playing_as().is_none()
+        && app.song_video().is_some();
+    look.now_playing.show_video_switch
+        && super::playback::shows_video_switch(songs_only, app.video_choice(), track.has_video(), app.playing_as().is_some(), song_video_found, app.jam.active())
 }
 
 /// Now playing's buttons in the notches: the close arrow in its own at the top left, the
@@ -1502,7 +1517,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
 }
 
 /// Song or Video, in the middle of the header, as YouTube Music's own apps have it.
-fn song_video_switch(app: &mut App, ui: &mut Ui, header: Rect) {
+pub(super) fn song_video_switch(app: &mut App, ui: &mut Ui, header: Rect) {
     let look = app.look().now_playing.switch;
     // In the bottom corner, in some themes, rather than in the middle of the header.
     let corner_x = if look.at_right { ui.max_rect().right() - 170.0 } else { ui.max_rect().left() };
@@ -1554,7 +1569,7 @@ fn song_video_switch(app: &mut App, ui: &mut Ui, header: Rect) {
 }
 
 /// The video as the whole view, with Up next or Comments beside it when that's open.
-fn video_stage(app: &mut App, ui: &mut Ui, content: Rect, track: &crate::model::Track) {
+pub(super) fn video_stage(app: &mut App, ui: &mut Ui, content: Rect, track: &crate::model::Track) {
     let frame = video_frame(app, ui.ctx(), track);
     // Up next, Related or Comments: beside the video, or under it when there's no room.
     let comments = app.np_tab == NpTab::Comments && app.show_comments;
@@ -1662,7 +1677,7 @@ pub(super) fn wake_video_controls(ctx: &egui::Context) {
 }
 
 /// How far into `track` it's playing, a seek being dragged counted, and its length, in seconds.
-fn song_times(app: &App, track: &crate::model::Track) -> (f32, f32) {
+pub(super) fn song_times(app: &App, track: &crate::model::Track) -> (f32, f32) {
     let status = app.audio.status.clone();
     let total = status.duration().map(|d| d.as_secs_f32()).or(track.duration.map(|d| d as f32)).unwrap_or(0.0);
     (app.seek_drag.unwrap_or(status.position_smooth().as_secs_f32()).min(total.max(0.0)), total)
@@ -1670,7 +1685,7 @@ fn song_times(app: &App, track: &crate::model::Track) -> (f32, f32) {
 
 /// A seek bar on dark, its line through the middle of `hit`, filled in `fill`, thickening
 /// with a knob and the time under the pointer above it while pointed at or dragged.
-fn seek_line(app: &mut App, ui: &mut Ui, hit: Rect, id: egui::Id, (pos, total): (f32, f32), fill: Color32) -> egui::Response {
+pub(super) fn seek_line(app: &mut App, ui: &mut Ui, hit: Rect, id: egui::Id, (pos, total): (f32, f32), fill: Color32) -> egui::Response {
     let line_y = hit.center().y;
     let seek = ui.interact(hit, id, Sense::click_and_drag());
     let seek = if total > 0.0 { seek.on_hover_cursor(egui::CursorIcon::PointingHand) } else { seek };
@@ -2151,7 +2166,7 @@ pub(super) fn video_frame(app: &mut App, ctx: &egui::Context, track: &crate::mod
 
 // ------------------------------------------------------------------ lyrics
 
-fn lyrics_panel(app: &mut App, ui: &mut Ui, rect: Rect, now: f64, centered: bool) {
+pub(super) fn lyrics_panel(app: &mut App, ui: &mut Ui, rect: Rect, now: f64, centered: bool) {
     // Lent out for the frame rather than cloned (the drawing needs `app` mutably).
     let Some((id, set)) = app.lyrics.take() else {
         ui.add_space(rect.height() * 0.35);
@@ -2411,7 +2426,7 @@ fn sync_label(k: SyncKind) -> &'static str {
 /// lyrics showing, the source picker, translation and romanization toggles, and this
 /// song's timing offset among them, so the header stays clean until you want them. A
 /// round button, or one that fits the window buttons' notch (`compact`). Whether it's open.
-fn options_menu(app: &mut App, ui: &mut Ui, track: &crate::model::Track, lyrics: bool, compact: bool) -> bool {
+pub(super) fn options_menu(app: &mut App, ui: &mut Ui, track: &crate::model::Track, lyrics: bool, compact: bool) -> bool {
     let size = if compact { super::titlebar::NOTCH_BUTTON } else { vec2(34.0, 34.0) };
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let resp = named(resp, crate::tr!("ui-options")).on_hover_cursor(egui::CursorIcon::PointingHand);

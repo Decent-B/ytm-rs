@@ -2,6 +2,8 @@
 //!
 //! Layout: animated album-art background (shader.rs) → sidebar, top bar and page
 //! content → player bar → now-playing overlay (slides up) → toasts.
+// Android draws its own frame (phone.rs): the desktop's sidebar and player bar go unused there.
+#![cfg_attr(target_os = "android", allow(dead_code))]
 
 mod ab_loop;
 mod account;
@@ -29,6 +31,8 @@ mod nowplaying;
 mod offline_playlists;
 mod pace;
 mod pages;
+#[cfg(target_os = "android")]
+mod phone;
 mod palette;
 mod playback;
 mod pointer_hide;
@@ -1723,7 +1727,7 @@ impl App {
             }
             Page::Explore => Some(Req::Explore(self.preferred_artist_ids())),
             Page::Mood(p) if self.mood.as_ref().is_none_or(|m| &m.params != p) => Some(Req::Mood(p.clone())),
-            Page::Search(q) if self.search.as_ref().is_none_or(|s| &s.query != q) => Some(self.search_req(q)),
+            Page::Search(q) if !q.trim().is_empty() && self.search.as_ref().is_none_or(|s| &s.query != q) => Some(self.search_req(q)),
             Page::Album(id) | Page::Playlist(id) => {
                 self.visit_list(id, matches!(self.page, Page::Album(_)));
                 None
@@ -1951,6 +1955,9 @@ impl App {
     }
 
     fn bar_height(&self) -> f32 {
+        #[cfg(target_os = "android")]
+        return phone::dock_h(self);
+        #[allow(unreachable_code)]
         let c = &self.look().chrome;
         if c.player_bar == crate::preset::PlayerBar::Floating { c.bar_height + c.bar_margin[1] } else { c.bar_height }
     }
@@ -2403,9 +2410,11 @@ impl eframe::App for App {
         }
         // Before the mini player's early returns: its card's menu copies links too.
         if let Some(url) = self.share_pending.take() { ctx.copy_text(url); }
+        #[cfg_attr(target_os = "android", allow(unused_variables))]
         let app_style = &look.app;
         // Once now playing has slid all the way up it hides everything but the player
         // bar, so the pages and the full-screen background under it aren't drawn.
+        #[cfg_attr(target_os = "android", allow(unused_variables))]
         let covered = !self.fullscreen && np >= 1.0;
         titlebar::set_fullscreen(&ctx, self.fullscreen);
         titlebar::set_classic(&ctx, self.classic_titlebar);
@@ -2442,6 +2451,20 @@ impl eframe::App for App {
             self.autoscroll.after_frame(&ctx);
             return;
         }
+        #[cfg(target_os = "android")]
+        phone::back(self, &ctx);
+        #[cfg(target_os = "android")]
+        if !self.fullscreen {
+            if np < 1.0 {
+                shell::background(self, ui, ui.ctx().viewport_rect(), now);
+                phone::frame(self, ui, now);
+            } else {
+                shell::background_clock(self, now);
+            }
+        }
+        // The desktop's window: its sidebar, top bar, pages and player bar.
+        #[cfg(not(target_os = "android"))]
+        {
         // Now playing all the way up paints over all of it, under the player bar too.
         if np >= 1.0 {
             // Not drawn, but now playing's own backdrop runs on the same clock.
@@ -2644,6 +2667,7 @@ impl eframe::App for App {
             shell::floating_bar(self, &mut bar, r, now);
             theme::set_mode(&ctx, pages);
         }
+        }
         // Settings, over the pages; the player bar below it stays in reach. Now playing
         // opening over it closes it.
         if self.np_open {
@@ -2693,6 +2717,10 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        #[cfg(target_os = "android")]
+        {
+            raw.safe_area_insets = Some(crate::android::bridge::safe_area(ctx));
+        }
         self.zoom = ctx.zoom_factor();
         dev::dev_script(ctx, raw);
         if self.focus_mini_active
