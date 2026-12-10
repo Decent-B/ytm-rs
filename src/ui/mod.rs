@@ -2761,6 +2761,13 @@ impl eframe::App for App {
         }
         self.autoscroll.tell(ctx);
         frame_pace(raw, std::mem::take(&mut self.full_rate_frame));
+        // egui lets a finger drag a list only once it has seen a touch screen, which it learns
+        // from the first touch: so that first swipe scrolled nothing. A touch that never was
+        // tells it from the start.
+        #[cfg(target_os = "android")]
+        if !ctx.input(|i| i.has_touch_screen()) {
+            raw.events.push(egui::Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(0), phase: egui::TouchPhase::Cancel, pos: egui::Pos2::ZERO, force: None });
+        }
     }
 
     /// egui's memory is ~200 KB of scroll offsets and text cursors, written every 30 s
