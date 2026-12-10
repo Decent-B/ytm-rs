@@ -128,6 +128,9 @@ pub(super) fn back(app: &mut App, ctx: &egui::Context) {
     } else if app.dialog.is_some() || egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.top_modal_layer()).is_some() || app.selection.active {
         // Their own Esc closes them (and select mode), drawn after this.
         ctx.input_mut(|i| i.events.push(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }));
+    } else if app.settings_open && app.settings_page {
+        // From a category of Settings, to their list.
+        app.settings_page = false;
     } else if app.np_open && !app.fullscreen && app.np_tab != super::NpTab::Art {
         app.np_tab = super::NpTab::Art;
     } else if app.fullscreen || app.np_open || app.settings_open || app.search_all_shown().is_some() || !app.back.is_empty() {
