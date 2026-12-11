@@ -1876,7 +1876,10 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     // On a phone a finger slides the row, as Spotify's: right adds the song to the queue; in
     // the queue, left takes it out. What it'll do shows in the gap it leaves.
     #[cfg(target_os = "android")]
-    let rect = {
+    let rect = if ui.data(|d| d.get_temp::<bool>(egui::Id::unique("in-shelf")).unwrap_or(false)) {
+        // In a shelf that scrolls sideways (`shelf`), a sideways swipe is the shelf's.
+        rect
+    } else {
         let ways = if o.queue_remove.is_some() { (true, false) } else { (false, true) };
         // Not from a queue row's handle, which drags it to another place.
         let area = if o.queue_remove.is_some() { rect.with_max_x(rect.right() - 48.0) } else { rect };
@@ -2506,10 +2509,14 @@ pub fn h_scroll<R>(ui: &mut Ui, id: &str, nudge: i32, count: usize, item_width: 
             stop_glide(ui.ctx());
         }
     }
+    // Its rows don't slide sideways (`track_row`): a finger going sideways here scrolls it.
+    let in_shelf = egui::Id::unique("in-shelf");
+    ui.data_mut(|d| d.insert_temp(in_shelf, true));
     let out = area.show(ui, |ui| ui.horizontal_top(|ui| {
         ui.set_min_width(content_width);
         add(ui)
     }).inner);
+    ui.data_mut(|d| d.insert_temp(in_shelf, false));
     ui.ctx().data_mut(|d| {
         // Not `inner_rect`'s height: that's all the room left below, over the next shelves.
         d.insert_temp(size_id, vec2(out.inner_rect.width(), out.content_size.y));
