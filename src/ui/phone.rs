@@ -90,6 +90,7 @@ fn account_id() -> egui::Id {
 
 /// The whole frame, over the background already drawn.
 pub(super) fn frame(app: &mut App, ui: &mut Ui, now: f64) {
+    crate::android::bridge::vote_frame_rate();
     let ctx = ui.ctx().clone();
     let screen = ctx.content_rect();
     let full = ctx.viewport_rect();

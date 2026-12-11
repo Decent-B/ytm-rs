@@ -247,3 +247,34 @@ pub fn set_icon(id: &str) -> bool {
     })
     .unwrap_or(false)
 }
+
+/// Asks for the display's top refresh rate for the app's window. Samsung's adaptive rate
+/// otherwise drops from 120 to 60 Hz the moment a finger lifts, halfway through a flick.
+/// It's a vote, counted only while the app draws: with nothing moving the display still
+/// slows. Once per window; `ANativeWindow_setFrameRate` is Android 11's, so it's looked up
+/// rather than linked, and older ones go without.
+pub fn vote_frame_rate() {
+    use std::sync::atomic::AtomicUsize;
+    type SetFrameRate = unsafe extern "C" fn(*mut std::ffi::c_void, f32, i8) -> i32;
+    static VOTED: AtomicUsize = AtomicUsize::new(0);
+    static SET: OnceLock<Option<SetFrameRate>> = OnceLock::new();
+    let Some(window) = super::app().and_then(|a| a.native_window()) else { return };
+    let ptr = window.ptr().as_ptr();
+    if VOTED.swap(ptr as usize, Ordering::Relaxed) == ptr as usize {
+        return;
+    }
+    let set = SET.get_or_init(|| {
+        // SAFETY: a system library and a symbol of the type above, looked up once.
+        unsafe {
+            let lib = libc::dlopen(c"libnativewindow.so".as_ptr(), libc::RTLD_NOW);
+            let sym = if lib.is_null() { std::ptr::null_mut() } else { libc::dlsym(lib, c"ANativeWindow_setFrameRate".as_ptr()) };
+            (!sym.is_null()).then(|| std::mem::transmute::<*mut libc::c_void, SetFrameRate>(sym))
+        }
+    });
+    if let Some(set) = set {
+        // SAFETY: `window` holds a reference to the window for the call. 0 is
+        // ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT: the app draws at this rate.
+        let err = unsafe { set(ptr.cast(), 120.0, 0) };
+        log::info!("display: asked for 120 Hz ({err})");
+    }
+}
