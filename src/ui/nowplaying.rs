@@ -2433,7 +2433,9 @@ fn sync_label(k: SyncKind) -> &'static str {
 /// song's timing offset among them, so the header stays clean until you want them. A
 /// round button, or one that fits the window buttons' notch (`compact`). Whether it's open.
 pub(super) fn options_menu(app: &mut App, ui: &mut Ui, track: &crate::model::Track, lyrics: bool, compact: bool) -> bool {
-    let size = if compact { super::titlebar::NOTCH_BUTTON } else { vec2(34.0, 34.0) };
+    // A phone's is Android's ⋮, bare, as in its header row's other button (the ⌄).
+    let phone = cfg!(target_os = "android");
+    let size = if compact { super::titlebar::NOTCH_BUTTON } else if phone { vec2(48.0, 48.0) } else { vec2(34.0, 34.0) };
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let resp = named(resp, crate::tr!("ui-options")).on_hover_cursor(egui::CursorIcon::PointingHand);
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
@@ -2441,12 +2443,16 @@ pub(super) fn options_menu(app: &mut App, ui: &mut Ui, track: &crate::model::Tra
     if compact {
         super::titlebar::notch_highlight(ui, rect, h, resp.is_pointer_button_down_on() || open);
         widgets::focus_ring(ui, &resp, rect, super::titlebar::button_radius());
-    } else {
+    } else if !phone {
         ui.painter().circle_filled(rect.center(), 17.0, theme::glass(0.09 + 0.07 * h));
     }
-    let (gap, dot) = if compact { (5.0, 1.5) } else { (6.0, 1.9) };
-    for dx in [-gap, 0.0, gap] {
-        ui.painter().circle_filled(rect.center() + vec2(dx, 0.0), dot, theme::with_alpha(Color32::WHITE, 0.75 + 0.25 * h));
+    if phone {
+        widgets::icon_at(ui, rect.center(), icon::ELLIPSIS_VERTICAL, 24.0, theme::text());
+    } else {
+        let (gap, dot) = if compact { (5.0, 1.5) } else { (6.0, 1.9) };
+        for dx in [-gap, 0.0, gap] {
+            ui.painter().circle_filled(rect.center() + vec2(dx, 0.0), dot, theme::with_alpha(Color32::WHITE, 0.75 + 0.25 * h));
+        }
     }
     widgets::menu_popup(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         // Kept short: the song's first actions as icons, the lyrics sources behind one row.

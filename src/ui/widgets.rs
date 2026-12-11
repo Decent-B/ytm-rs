@@ -625,6 +625,25 @@ fn pill_button(ui: &mut Ui, label: &str, glyph: Option<char>, primary: bool, lab
 }
 
 /// A round button the height of a [`pill`], for a menu of what doesn't need a button of its own.
+/// A phone's list Play: a round button in the primary pill's colours, as Spotify's.
+pub fn play_round(ui: &mut Ui, playing: bool) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(56.0), Sense::click());
+    let resp = named(resp, if playing { crate::tr!("ui-pause") } else { crate::tr!("ui-play") });
+    let c = &crate::preset::active().app.controls;
+    let accent = ui.ctx().data(|d| d.get_temp::<Color32>(egui::Id::unique("accent"))).unwrap_or(theme::RED);
+    let (fill, fg) = if c.accent_primary {
+        (accent, theme::on_fill(accent))
+    } else if theme::light() {
+        (theme::text(), Color32::WHITE)
+    } else {
+        (Color32::from_gray(240), Color32::from_gray(12))
+    };
+    let press = if resp.is_pointer_button_down_on() { 0.94 } else { 1.0 };
+    ui.painter().circle_filled(rect.center(), 26.0 * press, fill);
+    play_pause_glyph(ui, rect.center(), 11.0 * press, fg, playing);
+    resp
+}
+
 pub fn more_pill(ui: &mut Ui, name: &str) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::click());
     let resp = named(resp, name).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1025,12 +1044,18 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, pin: Option<bool>, a
     if mark_w > 0.0 {
         download_mark(ui, rect.left(), sub_y + 8.0, 1.0);
     }
-    linked_text(ui, pos2(rect.left() + mark_w, sub_y), &c.subtitle, &c.links, theme::regular(13.0), theme::with_alpha(theme::text_dim(), cl.subtitle_alpha), width - 36.0 - mark_w, acts);
-    // On the subtitle line, whose width leaves room for it, so a two-line title never sits under it.
-    let more_rect = Rect::from_center_size(pos2(rect.right() - 16.0, sub_y + 8.0), Vec2::splat(30.0));
-    let more = more_button(ui, more_rect, resp.id.with("more"), crate::tr!("ui-options"));
+    // A phone's card has no ⋮, which floated wherever the title ended: holding it opens the menu.
+    let phone = cfg!(target_os = "android");
+    let sub_w = if phone { width - mark_w } else { width - 36.0 - mark_w };
+    linked_text(ui, pos2(rect.left() + mark_w, sub_y), &c.subtitle, &c.links, theme::regular(13.0), theme::with_alpha(theme::text_dim(), cl.subtitle_alpha), sub_w, acts);
     let behavior = if matches!(c.target, Target::Song(_)) { egui::PopupCloseBehavior::CloseOnClickOutside } else { egui::PopupCloseBehavior::CloseOnClick };
-    menu_popup(&more).close_behavior(behavior).show(|ui| card_menu_contents(ui, c, liked, pin, acts));
+    let more = (!phone).then(|| {
+        // On the subtitle line, whose width leaves room for it, so a two-line title never sits under it.
+        let more_rect = Rect::from_center_size(pos2(rect.right() - 16.0, sub_y + 8.0), Vec2::splat(30.0));
+        let more = more_button(ui, more_rect, resp.id.with("more"), crate::tr!("ui-options"));
+        menu_popup(&more).close_behavior(behavior).show(|ui| card_menu_contents(ui, c, liked, pin, acts));
+        more
+    });
     // Right-click anywhere on the card opens the same menu, even on the play button,
     // a linked name or ⋮, which take the click themselves.
     right_click_menu(&resp).close_behavior(behavior).show(|ui| card_menu_contents(ui, c, liked, pin, acts));
@@ -1041,7 +1066,7 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, pin: Option<bool>, a
             Target::Song(t) => acts.push(Action::Open(Target::Song(t.clone()))),
             t => acts.push(Action::PlayCollection(t.clone(), false)),
         }
-    } else if resp.clicked() && !more.clicked() {
+    } else if resp.clicked() && !more.is_some_and(|m| m.clicked()) {
         acts.push(Action::Open(c.target.clone()));
     }
 }
@@ -1274,10 +1299,10 @@ fn sheet<'a>(p: egui::Popup<'a>, ctx: &egui::Context) -> egui::Popup<'a> {
 }
 
 /// A menu that a right-click anywhere on `resp` opens at the pointer, even over the
-/// buttons and links inside it, which take the click themselves. Any other click on
-/// it closes the menu.
+/// buttons and links inside it, which take the click themselves, or a long press on it.
+/// Any other click on it closes the menu.
 pub fn right_click_menu<'a>(resp: &Response) -> egui::Popup<'a> {
-    let p = menu_popup(resp).open_memory(if resp.container_secondary_clicked() {
+    let p = menu_popup(resp).open_memory(if resp.container_secondary_clicked() || resp.long_touched() {
         Some(egui::SetOpenCommand::Bool(true))
     } else if resp.container_clicked() {
         Some(egui::SetOpenCommand::Bool(false))
@@ -1839,13 +1864,17 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     let hovered = pointer_on(&base) && (ui.ctx().dragged_id().is_none() || !ui.input(|i| i.pointer.is_decidedly_dragging()));
     let like_on_hover = !o.pick && o.selected.is_none();
     let (rating, show_rating, dimmed) = super::ratings::row(ui, t, o.liked, hovered && like_on_hover);
+    // A phone's row is the cover, the title and byline, and ⋮, as Spotify's: the heart and
+    // the length crowded the title out; the menu has Like and the song's info.
+    let phone = cfg!(target_os = "android");
+    let show_rating = show_rating && !phone;
     let rating = rating.filter(|r| show_rating && (*r != SongRating::Indifferent || like_on_hover));
     let opacity = if dimmed { 0.58 } else { 1.0 };
-    let dur_w = 52.0;
+    let dur_w = if phone { 0.0 } else { 52.0 };
     let rating_w = if show_rating { 28.0 } else { 0.0 };
     // Picking: the cover (left 54 px) plays, the rest of the row picks.
     let hit_left = if o.pick && o.number.is_none() { rect.left() + 54.0 } else { rect.left() };
-    let hit_rect = Rect::from_min_max(pos2(hit_left, rect.top()), pos2(rect.right() - 42.0, rect.bottom()));
+    let hit_rect = Rect::from_min_max(pos2(hit_left, rect.top()), pos2(rect.right() - if cfg!(target_os = "android") { 48.0 } else { 42.0 }, rect.bottom()));
     let resp = named(ui.interact(hit_rect, base.id.with("play"), Sense::click()), &song_name(&t.title, t.explicit)).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), base.id.with("h"), hovered, 0.15);
     // Grows or shrinks on the row's own place, the list around it staying put.
@@ -2051,12 +2080,13 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
             }
         }
         None => {
-            if let Some(d) = t.duration {
+            if let Some(d) = t.duration.filter(|_| !phone) {
                 digits_at(ui, pos2(right, cy), &super::fmt_time(d), theme::regular(13.0), dim);
             }
         }
     }
-    let more_rect = Rect::from_center_size(pos2(rect.right() - 20.0, cy), Vec2::splat(30.0));
+    // A finger's 48 on a phone: a smaller one missed onto the row and played the song.
+    let more_rect = if phone { Rect::from_center_size(pos2(rect.right() - 24.0, cy), vec2(48.0, rect.height().max(48.0))) } else { Rect::from_center_size(pos2(rect.right() - 20.0, cy), Vec2::splat(30.0)) };
     // Hidden at rest in some themes, not gone: it's there on hover, and right click opens the same menu.
     let more_id = base.id.with("more");
     let open_id = more_id.with("open");
@@ -2235,7 +2265,23 @@ pub fn shelf_header_action(ui: &mut Ui, title: &str, strap: Option<&str>, strap_
     let mut clicked = false;
     let look = &crate::preset::active().app;
     ui.add_space(26.0);
-    ui.horizontal(|ui| {
+    // On a phone the ⋮ crowded the title onto two lines: holding the header opens its menu.
+    // Sensed under the header (where it was last frame), so its action pill keeps its taps.
+    let (hide, held_hide) = if cfg!(target_os = "android") { (None, hide) } else { (hide, None) };
+    let hold_id = ui.scope_id().with(("shelf-hold", title));
+    if let Some(hide) = held_hide
+        && let Some(r) = ui.data(|d| d.get_temp::<Rect>(hold_id))
+    {
+        let held = named(ui.interact(r, hold_id, Sense::click()), &crate::tr!("home-section-options", title = title));
+        context_popup(&held).show(|ui| {
+            menu_body(ui, 200.0);
+            if menu_action(ui, Some(icon::X), crate::tr!("home-hide-section")) {
+                *hide = true;
+                ui.close();
+            }
+        });
+    }
+    let header = ui.horizontal(|ui| {
         if let Some(url) = strap_thumb {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
             ui.painter().circle_filled(r.center(), 20.0, theme::glass(0.1));
@@ -2291,6 +2337,7 @@ pub fn shelf_header_action(ui: &mut Ui, title: &str, strap: Option<&str>, strap_
             });
         }
     });
+    ui.data_mut(|d| d.insert_temp(hold_id, header.response.rect));
     ui.add_space(12.0);
     (res, clicked)
 }

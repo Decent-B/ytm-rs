@@ -1400,28 +1400,40 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             let (selection, find) = (&mut app.selection, &mut app.find);
             ui.horizontal(|ui| {
                 let width = if beside { full - tools_w - 16.0 } else { full };
-                ui.allocate_ui_with_layout(vec2(width, 38.0), egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true), |ui| {
-                    ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
+                // A phone's is one row, as Spotify's: icons and the menu, then Shuffle and a
+                // round Play at the end. Resume and Radio move into the menu to fit.
+                let phone = cfg!(target_os = "android");
+                let act = |ui: &mut Ui, label: &str, glyph: char, on: bool| if phone { widgets::icon_button(ui, glyph, 22.0, label, on) } else { pill(ui, label, Some(glyph), false) };
+                ui.allocate_ui_with_layout(vec2(width, if phone { 56.0 } else { 38.0 }), egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(!phone), |ui| {
+                    ui.spacing_mut().item_spacing = vec2(if phone { 4.0 } else { 10.0 }, 10.0);
                     let target = if is_album { Target::Album(id.to_owned()) } else { Target::Playlist(id.to_owned()) };
-                    play_pill(ui, acts, &target, tracks, find, page);
+                    if !phone {
+                        play_pill(ui, acts, &target, tracks, find, page);
+                    }
                     // Played partway and left for something else: on from the song it got
                     // to. Not from its first, which is Play's.
-                    if !is_album
-                        && widgets::active_state(ui, &target).is_none()
-                        && let Some(i) = app.left_lists.at(id).and_then(|at| tracks.iter().position(|t| t.id == at)).filter(|&i| i > 0)
+                    let resume = (!is_album && widgets::active_state(ui, &target).is_none()).then(|| app.left_lists.at(id).and_then(|at| tracks.iter().position(|t| t.id == at)).filter(|&i| i > 0)).flatten();
+                    if let Some(i) = resume.filter(|_| !phone)
                         && pill(ui, crate::tr!("ui-resume"), Some(icon::HISTORY), false).on_hover_text(tr!("ui-resume-from", title = tracks[i].title.as_str())).clicked()
                     {
                         acts.push(Action::Play(tracks.clone(), i));
                     }
-                    if pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked() && !tracks.is_empty() {
+                    if !phone && pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked() && !tracks.is_empty() {
                         acts.push(Action::Shuffle(tracks.clone()));
                     }
-                    if let Some(first) = tracks.first()
+                    if let Some(first) = tracks.first().filter(|_| !phone)
                         && pill(ui, crate::tr!("ui-radio"), Some(icon::RADIO), false).clicked() {
                             acts.push(radio(first, &c.mix));
                         }
                     if !tracks.is_empty() {
-                        select_pill(ui, selection, page);
+                        if phone {
+                            let on = selection.on(page);
+                            if act(ui, if on { crate::tr!("ui-done") } else { crate::tr!("ui-select") }, icon::LIST_CHECKS, on).clicked() {
+                                if on { selection.clear() } else { selection.start(page) }
+                            }
+                        } else {
+                            select_pill(ui, selection, page);
+                        }
                     }
                     // Liked Music and Episodes for later are the account's own lists: they can't be
                     // saved, removed, edited or deleted.
@@ -1433,8 +1445,9 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                         });
                         // Saving only applies to someone else's playlist or an album.
                         let save_id = if is_album { c.save_id.clone() } else { (!c.owned).then(|| id.to_owned()) };
+                        let label = if saved { crate::tr!("ui-remove-library") } else { crate::tr!("ui-save-library") };
                         if let Some(save_id) = save_id
-                            && pill(ui, if saved { crate::tr!("ui-remove-library") } else { crate::tr!("ui-save-library") }, None, false).clicked() {
+                            && (if phone { act(ui, label, icon::LIBRARY, saved) } else { pill(ui, label, None, false) }).clicked() {
                                 acts.push(Action::SaveToLibrary(Target::Playlist(save_id), !saved));
                             }
                     }
@@ -1447,16 +1460,26 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                         }
                     } else if downloaded {
                         let tip = if c.is_show() { tr!("ui-all-episodes-downloaded") } else { tr!("ui-all-downloaded") };
-                        pill(ui, crate::tr!("ui-downloaded"), Some(icon::CHECK), false).on_hover_text(tip);
-                    } else if !tracks.is_empty() && pill(ui, crate::tr!("settings-download"), Some(icon::DOWNLOAD), false).clicked() {
+                        act(ui, crate::tr!("ui-downloaded"), icon::CHECK, true).on_hover_text(tip);
+                    } else if !tracks.is_empty() && act(ui, crate::tr!("settings-download"), icon::DOWNLOAD, false).clicked() {
                         // A whole list goes as it is; a partial one is fetched in full by the backend.
                         acts.push(Action::DownloadMany(Some(target.clone()), c.title.clone(), o.complete.then(|| tracks.clone())));
                     }
                     // Only your own playlists can be edited or deleted (mixes and others' playlists can't).
                     let own = app.logged_in && !auto && !is_album && c.owned;
-                    let more = widgets::more_pill(ui, crate::tr!("ui-more-options"));
+                    let more = if phone { widgets::icon_button(ui, icon::ELLIPSIS_VERTICAL, 22.0, crate::tr!("ui-more-options"), false) } else { widgets::more_pill(ui, crate::tr!("ui-more-options")) };
                     widgets::menu_popup(&more).show(|ui| {
                         widgets::menu_body(ui, 190.0);
+                        if let Some(i) = resume.filter(|_| phone)
+                            && widgets::menu_action(ui, Some(icon::HISTORY), &tr!("ui-resume-from", title = tracks[i].title.as_str()))
+                        {
+                            acts.push(Action::Play(tracks.clone(), i));
+                        }
+                        if let Some(first) = tracks.first().filter(|_| phone)
+                            && widgets::menu_action(ui, Some(icon::RADIO), crate::tr!("ui-radio"))
+                        {
+                            acts.push(radio(first, &c.mix));
+                        }
                         if !tracks.is_empty() {
                             if widgets::menu_action(ui, Some(icon::SKIP_FORWARD), crate::tr!("player-play-next")) {
                                 acts.push(Action::QueueCollection(target.clone(), true));
@@ -1484,6 +1507,21 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                             if widgets::menu_action(ui, Some(icon::TRASH_2), crate::tr!("ui-delete")) { acts.push(Action::DeletePlaylist); }
                         }
                     });
+                    if phone {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let active = widgets::active_state(ui, &target);
+                            if widgets::play_round(ui, active == Some(true)).clicked() {
+                                if active.is_some() {
+                                    acts.push(Action::TogglePlay);
+                                } else if !tracks.is_empty() {
+                                    acts.push(play_all(find, page, tracks));
+                                }
+                            }
+                            if act(ui, crate::tr!("ui-shuffle"), icon::SHUFFLE, false).clicked() && !tracks.is_empty() {
+                                acts.push(Action::Shuffle(tracks.clone()));
+                            }
+                        });
+                    }
                 });
                 if beside {
                     find_tools(ui, find, selection, page, tracks, &c.sorts, busy, sorting, acts, true);
