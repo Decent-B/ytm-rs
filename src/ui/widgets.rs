@@ -1878,7 +1878,9 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     #[cfg(target_os = "android")]
     let rect = {
         let ways = if o.queue_remove.is_some() { (true, false) } else { (false, true) };
-        let (x, flung) = super::phone::slide(ui.ctx(), base.id.with("slide"), ui.layer_id(), rect, rect.width() * 0.3, ways);
+        // Not from a queue row's handle, which drags it to another place.
+        let area = if o.queue_remove.is_some() { rect.with_max_x(rect.right() - 48.0) } else { rect };
+        let (x, flung) = super::phone::slide(ui.ctx(), base.id.with("slide"), ui.layer_id(), area, rect.width() * 0.3, ways);
         let gap = if x > 0.0 { Rect::from_min_max(rect.min, pos2(rect.left() + x, rect.bottom())) } else { Rect::from_min_max(pos2(rect.right() + x, rect.top()), rect.max) };
         if x != 0.0 {
             let (glyph, fill) = if x > 0.0 { (icon::LIST_MUSIC, theme::glass(0.16)) } else { (icon::TRASH_2, theme::with_alpha(theme::RED, 0.8)) };
@@ -2103,7 +2105,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     }
     // Not `hovered`: the queue's drag grip counts as dragged from the press, which would hide
     // the × before the click lands. The queue leaves it out once a drag has really started.
-    match o.queue_remove.filter(|_| pointer_on(&base)) {
+    match o.queue_remove.filter(|_| pointer_on(&base) && !phone) {
         Some(i) => {
             let x = Rect::from_center_size(pos2(right - 14.0, cy), Vec2::splat(28.0));
             let xr = named(ui.interact(x, base.id.with("rm"), Sense::click()), crate::tr!("ui-remove-queue")).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -2126,7 +2128,9 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     // Hidden at rest in some themes, not gone: it's there on hover, and right click opens the same menu.
     let more_id = base.id.with("more");
     let open_id = more_id.with("open");
-    if !rl.hover_menu || hovered || ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false)) {
+    // A phone's queue row has its drag handle there (`row_drag`); its menu is a long press.
+    let handle = phone && o.queue_remove.is_some();
+    if !handle && (!rl.hover_menu || hovered || ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false))) {
         let more = more_button(ui, more_rect, more_id, crate::tr!("ui-song-options"));
         menu_popup(&more).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| song_menu(ui, t, None, o.liked, o.remove.as_ref(), o.queue_remove, acts));
         if rl.hover_menu {

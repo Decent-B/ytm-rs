@@ -25,6 +25,9 @@ pub struct RowDrag {
     entry: Option<String>,
     /// The frame its list last showed it: a list that went away ended the drag.
     seen: u64,
+    /// Where the pointer was last: a finger lifting takes the pointer away with it, so for a
+    /// finger that's where it let go.
+    last: Option<Pos2>,
 }
 
 /// A row let go somewhere new: `gap` is the place between rows it goes to (0 is above
@@ -75,19 +78,36 @@ impl Rows {
 /// stay on top and clicks still reach them; only a real drag lands here. Not for a
 /// finger, where dragging scrolls (see `finger`).
 pub fn grip(ui: &mut Ui, drag: &mut Option<RowDrag>, list: Id, i: usize, t: &Track) {
-    grip_track(ui, drag, list, i, t, None);
+    grip_track(ui, drag, list, i, t, None, false);
 }
 
 pub fn grip_entry(ui: &mut Ui, drag: &mut Option<RowDrag>, list: Id, i: usize, entry: &Entry) {
-    grip_track(ui, drag, list, i, &entry.track, entry.jam_id());
+    grip_track(ui, drag, list, i, &entry.track, entry.jam_id(), true);
 }
 
-fn grip_track(ui: &mut Ui, drag: &mut Option<RowDrag>, list: Id, i: usize, t: &Track, entry: Option<&str>) {
+/// `queue`: a row of the queue, which on a phone has a drag handle.
+#[cfg_attr(not(target_os = "android"), allow(unused_variables))]
+fn grip_track(ui: &mut Ui, drag: &mut Option<RowDrag>, list: Id, i: usize, t: &Track, entry: Option<&str>, queue: bool) {
     let id = list.with(("grip", i));
     let finger = finger(ui);
     let rect = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), row_height(ui)));
     // A finger's first swipe after the mouse came down on a grip still there from it, and
     // egui gave it the press: the grip stays for that swipe, and scrolls as a shelf does.
+    // A phone's queue has a handle at each row's end, as Spotify's: only it takes a finger's
+    // drag, so the rest of the row still scrolls the list. Its menu is a long press away.
+    #[cfg(target_os = "android")]
+    if queue {
+        let handle = Rect::from_min_max(pos2(rect.right() - 48.0, rect.top()), rect.max);
+        let h = ui.interact(handle, id.with("handle"), Sense::DRAG);
+        let ink = if h.dragged() { theme::text() } else { theme::text_dim() };
+        for dy in [-5.0, 0.0, 5.0] {
+            let y = handle.center().y + dy;
+            ui.painter().hline((handle.center().x - 8.0)..=(handle.center().x + 8.0), y, egui::Stroke::new(1.6, ink));
+        }
+        if h.drag_started() && drag.is_none() {
+            *drag = Some(RowDrag { list, from: i, track: t.clone(), entry: entry.map(str::to_owned), seen: ui.ctx().cumulative_frame_nr(), last: None });
+        }
+    }
     if finger && ui.ctx().is_being_dragged(id) {
         super::widgets::shelf_drag(ui, &ui.interact(rect, id, Sense::DRAG), id.with("swipe"));
     } else if !finger {
@@ -97,7 +117,7 @@ fn grip_track(ui: &mut Ui, drag: &mut Option<RowDrag>, list: Id, i: usize, t: &T
         let grip = ui.interact(rect, id, Sense::DRAG);
         let held = drag.as_ref().is_some_and(|d| d.list == list && d.from == i);
         if grip.dragged_by(egui::PointerButton::Primary) && !held && ui.input(|input| input.pointer.is_decidedly_dragging()) {
-            *drag = Some(RowDrag { list, from: i, track: t.clone(), entry: entry.map(str::to_owned), seen: ui.ctx().cumulative_frame_nr() });
+            *drag = Some(RowDrag { list, from: i, track: t.clone(), entry: entry.map(str::to_owned), seen: ui.ctx().cumulative_frame_nr(), last: None });
         }
     }
     // The picked-up row stays dimmed in its old place.
@@ -134,7 +154,7 @@ pub fn note_pointer(ctx: &egui::Context, events: &[egui::Event]) {
 /// land, scrolls near the edges, and ends it when let go.
 pub fn feedback(ui: &mut Ui, drag: &mut Option<RowDrag>, list: Id, rows: Rows) -> Option<Dropped> {
     let (from, id) = keep(ui, drag, list)?;
-    let (pos, down, dt) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down(), i.stable_dt));
+    let (pos, down, dt) = pointer(ui, drag);
     let clip = ui.clip_rect();
     let h = row_height(ui);
     let width = ui.max_rect().x_range();
@@ -166,7 +186,7 @@ pub fn receive(ui: &Ui, drag: &mut Option<RowDrag>, list: Id, rows: Rows) -> Opt
     if !live(ui, drag) || drag.as_ref().is_some_and(|d| d.list == list) {
         return None;
     }
-    let (pos, down, dt) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down(), i.stable_dt));
+    let (pos, down, dt) = pointer(ui, drag);
     let clip = ui.clip_rect();
     let p = pos.filter(|p| clip.contains(*p))?;
     let h = row_height(ui);
@@ -253,6 +273,17 @@ fn live(ui: &Ui, drag: &Option<RowDrag>) -> bool {
 
 /// The row and song of the drag in `list`, marked as seen this frame. A drag whose list
 /// wasn't shown last frame is over.
+/// Where the pointer is, held as the drag's last place, whether it's down, and the frame's time.
+fn pointer(ui: &Ui, drag: &mut Option<RowDrag>) -> (Option<Pos2>, bool, f32) {
+    let (pos, down, dt) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down(), i.stable_dt));
+    // Only a finger's: a mouse let go outside the window drops nowhere, as it always has.
+    let pos = pos.or_else(|| drag.as_ref().and_then(|d| d.last).filter(|_| finger(ui)));
+    if let Some(d) = drag {
+        d.last = pos;
+    }
+    (pos, down, dt)
+}
+
 fn keep(ui: &Ui, drag: &mut Option<RowDrag>, list: Id) -> Option<(usize, String)> {
     let frame = ui.ctx().cumulative_frame_nr();
     let d = drag.as_mut().filter(|d| d.list == list)?;
@@ -502,7 +533,7 @@ mod tests {
     #[test]
     fn a_drag_left_behind_by_another_list_doesnt_block_a_new_one() {
         let mut l = List::new(40);
-        l.drag = Some(RowDrag { list: egui::Id::unique("gone"), from: 0, track: song(0), entry: None, seen: 0 });
+        l.drag = Some(RowDrag { list: egui::Id::unique("gone"), from: 0, track: song(0), entry: None, seen: 0, last: None });
         l.pick_up(1, 300.0);
         l.glide_to(l.on_row(5, 300.0));
         l.button(false);

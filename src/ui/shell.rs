@@ -3021,7 +3021,9 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
             if movable && !picking && !current {
                 row_drag::grip_entry(ui, drag, list, i, entry);
             }
-            let queue_remove = (!current && drag.is_none() && !picking).then_some(i);
+            // A phone's row keeps it while dragging: it draws no ×, and it's what puts the
+            // drag handle in place of ⋮.
+            let queue_remove = (!current && (drag.is_none() || cfg!(target_os = "android")) && !picking).then_some(i);
             // A jam's songs say who added them, and Smart shuffle's say so.
             let added = match entry.jam.as_ref().and_then(|j| j.by.as_deref()) {
                 Some(name) => Some(crate::tr!("player-added-by", name = name)),
