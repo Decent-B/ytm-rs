@@ -101,6 +101,11 @@ pub(super) fn frame(app: &mut App, ui: &mut Ui, now: f64) {
     let dock_top = screen.bottom() - dock_h(app);
 
     let top = Rect::from_min_size(screen.min, vec2(screen.width(), TOP_H));
+    // Scrolled, the top row gets the page's colour behind it, as the dock has, up under the
+    // status bar; at the top, the page's own background shows.
+    let bar = shell::base_color(app);
+    let scrolled = egui::remap_clamp(app.page_scrolled, 0.0..=24.0, 0.0..=1.0);
+    ui.painter().rect_filled(Rect::from_min_max(full.min, pos2(full.right(), top.bottom())), 0.0, bar.gamma_multiply(scrolled));
     let mut row = ui.new_child(UiBuilder::new().max_rect(top.shrink2(vec2(SIDE, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
     top_row(app, &mut row, &page);
 
@@ -110,6 +115,9 @@ pub(super) fn frame(app: &mut App, ui: &mut Ui, now: f64) {
     let mut page_ui = ui.new_child(UiBuilder::new().scope_id(egui::Id::unique("main-page")).max_rect(page_rect));
     page_ui.set_clip_rect(Rect::from_min_max(page_rect.min, pos2(full.right(), bottom)));
     super::pages::page(app, &mut page_ui, now);
+    // The page fades in under the top row rather than being cut off by it.
+    let fade = Rect::from_min_size(pos2(full.left(), top.bottom()), vec2(full.width(), 16.0));
+    shell::vgradient(ui.painter(), fade, bar.gamma_multiply(scrolled), Color32::TRANSPARENT);
 
     ctx.data_mut(|d| d.get_temp_mut_or_default::<Grabs>(grabs_id()).mini = None);
     if !docked_away(app) {
@@ -158,6 +166,15 @@ fn top_row(app: &mut App, ui: &mut Ui, page: &Page) {
             ui.add_space(-12.0);
             if widgets::icon_button(ui, icon::CHEVRON_LEFT, 24.0, crate::tr!("nav-back"), false).clicked() {
                 app.nav_back(ui.ctx());
+            }
+            // A list's name comes up beside Back once its own has scrolled away under it.
+            let shown = egui::remap_clamp(app.page_scrolled, 300.0..=360.0, 0.0..=1.0);
+            if let Page::Playlist(id) | Page::Album(id) = page
+                && shown > 0.0
+                && let Some(title) = app.opened(id).map(|o| o.c.title.clone())
+            {
+                let r = ui.available_rect_before_wrap();
+                text_at(ui, pos2(r.left(), r.center().y - 10.0), &title, theme::semibold(16.0), theme::text().gamma_multiply(shown), r.width() - 48.0);
             }
         }
     }
