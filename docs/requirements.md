@@ -6,6 +6,14 @@
 
 ## 1. Verbatim
 
+### 1.D — 2026-12-11 (smooth phone layout on the S25+: ⋮ placement, swipes; follow Spotify; motion as smooth as iOS)
+
+> Alo bạn ơi, bạn đọc code repo này, sau đó giúp t điều chỉnh lại giao diện bản mobile mà chúng ta đang dùng một cách mượt mà nhé. Hiện tại có nhiều chi tiết chạy trên điện thoại android mà nó khá là dị về layout (như vị trí các nút 3 chấm, hay là thao tác vuốt...). T đã kết nối máy điện thoại S25+ của t vào và bật debugging qua USB rồi đó.
+
+> Anh cho phép đó, em cứ xử lý thật chuẩn vào nhé. Còn việc giao diện như thế nào, cần xử lý ở đâu, thì bạn học từ Shopify chẳng hạn, research nó thật kỹ, từng chuyển động các thứ thì phải mượt mà như iOS luôn ấy. Chắc họ cũng có design guide hoặc design system ở đâu đó chứ.
+
+> 2. Ừ là Spotify đấy.
+
 ### 1.C — 2026-12-10 (phone layout like Spotify, nothing lost; background playback with notification controls; Google sign-in through mobile UI; file pickers; screen reader later; Android only, ultra-light)
 
 > Ừm, kiểm tra kỹ lại cách dân chuyên design layout cho điện thoại (kiểu spotify ấy vì app đó gần cái hướng của mình nhất), và cấu trúc lại giao diện hiện tại (đừng có làm mất tính năng gì của nó nhé, mọi thứ phải thật intuitive và được research kỹ càng). T cũng cần nó có thể phát nhạc nền, và điều khiển được qua tab thông báo của máy.
