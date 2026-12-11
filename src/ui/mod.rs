@@ -33,6 +33,8 @@ mod pace;
 mod pages;
 #[cfg(target_os = "android")]
 mod phone;
+#[cfg(any(target_os = "android", test))]
+mod pull;
 mod palette;
 mod playback;
 mod pointer_hide;
@@ -2366,7 +2368,7 @@ impl eframe::App for App {
         self.sync_look();
         let look = self.look();
         // A spring's overshoot isn't for this: it would say "covered" before it is.
-        let np = theme::anim_bool_timed(&ctx, "np-open", self.np_open && self.current().is_some(), look.app.np_open_secs).min(1.0);
+        let np = nowplaying::shown(self, &ctx);
         // The pages keep their mode while now playing slides over them. Now playing is dark;
         // once it's most of the way up, so are the player bar and what opens over it.
         theme::set_file_theme(&ctx, self.file_theme());

@@ -5,6 +5,7 @@
 
 use egui::{Align2, Color32, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 
+use super::pull::{Feed, Pull};
 use super::widgets::{self, icon_at, named, paint_cover, text_at};
 use super::{Action, App, LibTab, Page, shell};
 use crate::theme::{self, icon};
@@ -110,6 +111,7 @@ pub(super) fn frame(app: &mut App, ui: &mut Ui, now: f64) {
     page_ui.set_clip_rect(Rect::from_min_max(page_rect.min, pos2(full.right(), bottom)));
     super::pages::page(app, &mut page_ui, now);
 
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Grabs>(grabs_id()).mini = None);
     if !docked_away(app) {
         dock(app, ui, Rect::from_min_max(pos2(screen.left(), dock_top), pos2(screen.right(), full.bottom())), screen.bottom(), tab);
     }
@@ -171,10 +173,12 @@ fn dock(app: &mut App, ui: &mut Ui, area: Rect, tabs_bottom: f32, tab: Tab) {
     shell::vgradient(ui.painter(), fade, Color32::TRANSPARENT, base);
     ui.painter().rect_filled(area, 0.0, base);
     // Over the page: a touch here never reaches what's scrolled under it.
-    ui.interact(area, ui.scope_id().with("phone-dock"), Sense::click_and_drag());
+    let swallow = ui.interact(area, ui.scope_id().with("phone-dock"), Sense::click_and_drag());
+    pull_under(ui.ctx(), 0, swallow.id);
 
     if app.current().is_some() {
         let r = Rect::from_min_size(area.min + vec2(8.0, 0.0), vec2(area.width() - 16.0, MINI_H));
+        ui.ctx().data_mut(|d| d.get_temp_mut_or_default::<Grabs>(grabs_id()).mini = Some(r));
         mini_player(app, ui, r);
     }
 
@@ -219,12 +223,11 @@ fn go(app: &mut App, t: Tab) {
 }
 
 /// The song playing: its cover, title and artists, Like and Play/Pause, and how far it's got.
-/// A tap opens Now playing, as does a swipe up.
+/// A tap opens Now playing; a finger pulls it up from here (`np_pull`).
 fn mini_player(app: &mut App, ui: &mut Ui, r: Rect) {
     let Some(t) = app.current().cloned() else { return };
     let resp = ui.interact(r, ui.scope_id().with("phone-mini"), Sense::click());
     let resp = named(resp, crate::tr!("ui-open-now-playing"));
-    super::bar_swipe::swipe(app, ui.ctx(), r, "phone-mini", None);
     let fill = theme::lerp_color(app.accent_color(), Color32::BLACK, 0.72);
     ui.painter().rect_filled(r, 8.0, fill);
     let art = Rect::from_min_size(pos2(r.left() + 8.0, r.center().y - 20.0), vec2(40.0, 40.0));
@@ -266,6 +269,64 @@ fn mini_player(app: &mut App, ui: &mut Ui, r: Rect) {
     if resp.clicked() {
         app.actions.push(Action::OpenNowPlaying(true));
     }
+}
+
+/// Where a finger may pull Now playing from, and what it may drag while doing so.
+#[derive(Clone, Default)]
+struct Grabs {
+    /// The mini player, as last drawn.
+    mini: Option<Rect>,
+    /// What only swallows input under the finger: the dock (0) and Now playing's sheet (1).
+    under: [Option<egui::Id>; 2],
+}
+
+fn grabs_id() -> egui::Id {
+    egui::Id::unique("np-pull-grabs")
+}
+
+/// `id`, in `slot` of [`Grabs::under`], dragging is still a pull.
+pub(super) fn pull_under(ctx: &egui::Context, slot: usize, id: egui::Id) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Grabs>(grabs_id()).under[slot] = Some(id));
+}
+
+/// How far up Now playing is, 0 to 1. A finger pulls it up from the mini player and down
+/// from anywhere on it that nothing else drags; a tap, Back or the chevron sends it on the
+/// same spring. Stepped once a frame, however often it's asked.
+pub(super) fn np_pull(app: &mut App, ctx: &egui::Context) -> f32 {
+    let id = egui::Id::unique("np-pull");
+    let pass = ctx.cumulative_pass_nr();
+    let (mut p, stepped) = ctx.data(|d| d.get_temp::<(Pull, Option<u64>)>(id)).unwrap_or_default();
+    if stepped == Some(pass) {
+        return p.t;
+    }
+    let screen = ctx.viewport_rect();
+    let g = ctx.data(|d| d.get_temp::<Grabs>(grabs_id())).unwrap_or_default();
+    let sheet = (p.t > 0.0).then(|| screen.translate(vec2(0.0, screen.height() * (1.0 - p.t))).intersect(screen));
+    let grab: Vec<Rect> = g.mini.into_iter().chain(sheet).collect();
+    let (events, now, dt) = ctx.input(|i| (i.events.clone(), i.time, i.stable_dt.min(1.0 / 30.0)));
+    let feed = Feed {
+        events: &events,
+        now,
+        dt,
+        open: app.np_open && app.current().is_some(),
+        extent: screen.height(),
+        grab: &grab,
+        taken: ctx.dragged_id().is_some_and(|d| !g.under.contains(&Some(d))),
+        // SwiftUI's default spring, at the listener's animation speed.
+        settle: if theme::anim_off() { 0.0 } else { 0.5 / theme::anim_speed() },
+    };
+    if let Some(open) = p.step(&feed)
+        && app.current().is_some()
+    {
+        // `Action::OpenNowPlaying`, but now, so the spring heads there from this frame.
+        app.np_open = open;
+    }
+    if p.moving(app.np_open && app.current().is_some()) {
+        ctx.request_repaint();
+    }
+    let t = p.t;
+    ctx.data_mut(|d| d.insert_temp(id, (p, Some(pass))));
+    t
 }
 
 /// From the left, over a scrim: the account, then what the desktop's sidebar has besides the

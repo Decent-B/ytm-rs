@@ -24,9 +24,17 @@ pub fn layer() -> egui::LayerId {
     egui::LayerId::new(egui::Order::Middle, egui::Id::unique("now-playing"))
 }
 
-pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
+/// How far up Now playing is, 0 to 1. On a phone a finger pulls it (`phone::np_pull`).
+pub fn shown(app: &mut App, ctx: &egui::Context) -> f32 {
+    #[cfg(target_os = "android")]
+    return super::phone::np_pull(app, ctx);
     // A spring's overshoot isn't for this: past its place it would leave a gap at the bottom.
-    let t = theme::anim_bool_timed(ctx, "np-open", app.np_open && app.current().is_some(), app.look().app.np_open_secs).min(1.0);
+    #[cfg(not(target_os = "android"))]
+    theme::anim_bool_timed(ctx, "np-open", app.np_open && app.current().is_some(), app.look().app.np_open_secs).min(1.0)
+}
+
+pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
+    let t = shown(app, ctx);
     if t <= 0.001 {
         // Closed: nothing to decode for. It picks up from the music's place when opened.
         app.drop_cover_clip(now);
@@ -70,9 +78,7 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
             if video_only.is_none() {
                 backdrop(app, ui, sheet, shown, now, None);
                 super::phone::now_playing(app, ui, sheet, now);
-                if t >= 1.0 {
-                    super::bar_swipe::swipe(app, ctx, sheet, "now-playing", Some(sheet_id));
-                }
+                super::phone::pull_under(ctx, 1, sheet_id);
                 return;
             }
             if let Some(video) = &video_only {
