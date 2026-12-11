@@ -2549,12 +2549,33 @@ pub(super) fn shelf_drag(ui: &Ui, resp: &Response, state_id: egui::Id) -> ShelfD
     const LOCK: f32 = 6.0;
     /// How much of the speed at letting go it coasts on: points per point/second.
     const COAST: f32 = 0.3;
-    let (mut moved, mut axis, mut finger): (Vec2, Option<usize>, bool) = ui.ctx().data(|d| d.get_temp(state_id)).unwrap_or((Vec2::ZERO, None, false));
+    /// A finger's let-go coasts on at its speed, slowing as a phone's lists do: UIScrollView's
+    /// normal deceleration, 0.998 a millisecond, so a time constant of half a second.
+    const DECAY: f32 = 0.5;
+    /// Below this speed, points a second, the coast is over.
+    const STOP: f32 = 20.0;
+    // The drag so far, the way it's locked to, whether it's a finger's, and a finger's coast:
+    // which way and how fast.
+    type State = (Vec2, Option<usize>, bool, Option<(usize, f32)>);
+    let (mut moved, mut axis, mut finger, mut glide): State = ui.ctx().data(|d| d.get_temp(state_id)).unwrap_or((Vec2::ZERO, None, false, None));
     if resp.drag_started() {
-        // Told once: the frame a finger lifts has no touches left in it.
-        (moved, axis, finger) = (Vec2::ZERO, None, ui.input(|i| i.any_touches()));
+        // Told once: the frame a finger lifts has no touches left in it. A touch-down
+        // catches a coast where it is.
+        (moved, axis, finger, glide) = (Vec2::ZERO, None, ui.input(|i| i.any_touches()), None);
     }
     let mut out = ShelfDrag::Idle;
+    if let Some((a, v)) = glide.filter(|_| !resp.dragged()) {
+        let dt = ui.input(|i| i.stable_dt).min(1.0 / 30.0);
+        let step = v * dt;
+        if a == 0 {
+            out = ShelfDrag::Move(step);
+        } else {
+            ui.scroll_with_delta_animation(vec2(0.0, step), ScrollAnimation::none());
+        }
+        let v = v * (-dt / DECAY).exp();
+        glide = (v.abs() > STOP).then_some((a, v));
+        ui.ctx().request_repaint();
+    }
     if resp.dragged_by(egui::PointerButton::Primary) {
         // From the press on: the pointer's own delta would count a move made just before it.
         let delta = if resp.drag_started() { resp.total_drag_delta().unwrap_or_default() } else { resp.drag_delta() };
@@ -2583,7 +2604,12 @@ pub(super) fn shelf_drag(ui: &Ui, resp: &Response, state_id: egui::Id) -> ShelfD
             && let Some(a) = axis
         {
             let speed = (ui.input(|i| i.pointer.velocity())[a] * COAST).clamp(-2000.0, 2000.0);
-            if a == 0 {
+            if finger {
+                // Picked up from the finger's own speed, so there's no jolt as it lets go.
+                let v = ui.input(|i| i.pointer.velocity())[a].clamp(-8000.0, 8000.0);
+                glide = (v.abs() > STOP).then_some((a, v));
+                ui.ctx().request_repaint();
+            } else if a == 0 {
                 // With the last move, when it came in with the letting go.
                 out = ShelfDrag::Coast(speed + ui.input(|i| i.pointer.delta().x));
             } else if speed.abs() > 1.0 {
@@ -2592,7 +2618,7 @@ pub(super) fn shelf_drag(ui: &Ui, resp: &Response, state_id: egui::Id) -> ShelfD
         }
         (moved, axis) = (Vec2::ZERO, None);
     }
-    ui.ctx().data_mut(|d| d.insert_temp(state_id, (moved, axis, finger)));
+    ui.ctx().data_mut(|d| d.insert_temp::<State>(state_id, (moved, axis, finger, glide)));
     out
 }
 
