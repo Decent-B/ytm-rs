@@ -21,11 +21,18 @@ public class MainActivity extends NativeActivity {
     private static final int PICK = 1;
     /** The activity on screen, for what Rust opens (its context is the Application). */
     static volatile MainActivity current;
+    /** Whether this process has run the app: it can't again in another activity (Restart). */
+    private static boolean ran;
     private long pickId;
     private int pickKind;
 
     @Override
     protected void onCreate(android.os.Bundle state) {
+        if (ran) {
+            Restart.from(this);
+            return;
+        }
+        ran = true;
         current = this;
         super.onCreate(state);
         // The app draws under the system bars: egui keeps its content clear of them, and of the keyboard.
