@@ -2437,16 +2437,21 @@ pub fn h_scroll<R>(ui: &mut Ui, id: &str, nudge: i32, count: usize, item_width: 
         d.remove::<f32>(coast_id);
     });
     let step = item_width + gap;
-    let full = ui.available_width();
+    // A phone has no arrows: its shelf runs on past the page's right margin to the screen's
+    // edge, as Spotify's, so the next card peeking in there says there's more. The last one
+    // stops that margin short of the edge.
+    let phone = cfg!(target_os = "android");
+    let bleed = if phone { 16.0 } else { 0.0 };
+    let full = ui.available_width() + bleed;
     // The nudge keeps a grid sized to fit exactly (Quick picks) from losing a column to rounding.
     let visible = ((full + gap) / step + 1e-3).floor().max(1.0) as usize;
     // Only whole cards or columns show: one cut off at the edge looks broken, not like a
     // hint that there's more (the arrows say that).
-    let viewport = (visible as f32 * step - gap).min(full);
+    let viewport = if phone { full } else { (visible as f32 * step - gap).min(full) };
     let starts = shelf_page_starts(count, visible);
     let last_start = *starts.last().unwrap();
     // Give the last page enough trailing room to land exactly on its first item.
-    let content_width = (last_start as f32 * step + viewport).max(count as f32 * step - gap);
+    let content_width = if phone { count as f32 * step - gap + bleed } else { (last_start as f32 * step + viewport).max(count as f32 * step - gap) };
     let max_scroll = (content_width - viewport).max(0.0);
     let mut reached_end = false;
     // Where the arrows send it, and apart from that where a flick coasts to: the arrows
@@ -2512,10 +2517,13 @@ pub fn h_scroll<R>(ui: &mut Ui, id: &str, nudge: i32, count: usize, item_width: 
     // Its rows don't slide sideways (`track_row`): a finger going sideways here scrolls it.
     let in_shelf = egui::Id::unique("in-shelf");
     ui.data_mut(|d| d.insert_temp(in_shelf, true));
-    let out = area.show(ui, |ui| ui.horizontal_top(|ui| {
-        ui.set_min_width(content_width);
-        add(ui)
-    }).inner);
+    let room = Rect::from_min_size(ui.cursor().min, vec2(full, ui.available_height()));
+    let out = ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
+        area.show(ui, |ui| ui.horizontal_top(|ui| {
+            ui.set_min_width(content_width);
+            add(ui)
+        }).inner)
+    }).inner;
     ui.data_mut(|d| d.insert_temp(in_shelf, false));
     ui.ctx().data_mut(|d| {
         // Not `inner_rect`'s height: that's all the room left below, over the next shelves.

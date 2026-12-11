@@ -47,7 +47,9 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
         area = area.vertical_scroll_offset(y);
     }
     let out = area.show(ui, |ui| {
-        ui.set_max_width((ui.available_width() - 20.0).max(0.0));
+        // Room for the scroll bar. A phone's floats over the page, so its margin matches the
+        // left one (`phone::SIDE`).
+        ui.set_max_width((ui.available_width() - if cfg!(target_os = "android") { 16.0 } else { 20.0 }).max(0.0));
         ui.add_space(18.0 * (1.0 - t) + insets[0]);
         match &page {
             Page::Home => home(app, ui, now),
@@ -265,7 +267,8 @@ fn song_grid(ui: &mut Ui, rows_ctx: &Rows, liked: &HashSet<String>, acts: &mut V
     // Columns of about 360 that fill the width exactly, as the shelf shows whole ones only.
     let avail = ui.available_width();
     let cols = ((avail + 16.0) / (360.0 + 16.0)).round().max(1.0);
-    let col_w = ((avail + 16.0) / cols - 16.0).max(1.0);
+    // A phone's leave the next column peeking in at the edge (`h_scroll`): there's more.
+    let col_w = ((avail + 16.0) / cols - 16.0 - if cfg!(target_os = "android") { 24.0 } else { 0.0 }).max(1.0);
     let tracks: Vec<&Track> = tracks.iter().filter(|t| rows_ctx.shows(t)).collect();
     let mut picked = None;
     let (_, reached_end) = h_scroll(ui, id, nudge, tracks.len().div_ceil(rows.max(1)), col_w, 16.0, |ui| {
