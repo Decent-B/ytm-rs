@@ -1211,6 +1211,8 @@ fn popup_extras(ctx: &egui::Context, id: egui::Id) {
     let opened = id.with("opened");
     if !open {
         ctx.data_mut(|d| d.remove::<f64>(opened));
+        #[cfg(target_os = "android")]
+        super::phone::menu_pull_forget(ctx, id);
         return;
     }
     let look = &crate::preset::active().app;
@@ -1232,25 +1234,37 @@ fn popup_extras(ctx: &egui::Context, id: egui::Id) {
         }
         None => 1.0,
     };
+    // A phone's sheet slides up, and a finger pulls it down (`phone::menu_pull`): this far down.
     #[cfg(target_os = "android")]
-    {
-        // The sheet's scrim, taking the tap that closes it, and the sheet's colour on down
-        // under the navigation bar.
+    let drop = {
+        let rect = ctx.memory(|m| m.area_rect(id));
+        let t = rect.map_or(0.0, |r| super::phone::menu_pull(ctx, id, r));
+        let drop = rect.map_or(0.0, |r| r.height() * (1.0 - t));
+        // The sheet's scrim, taking the tap that closes it, its handle, and the sheet's
+        // colour on down under the navigation bar.
         let full = ctx.viewport_rect();
         let scrim = egui::Area::new(id.with("scrim")).order(egui::Order::Foreground).fixed_pos(full.min).show(ctx, |ui| {
             ui.allocate_rect(full, Sense::click());
-            ui.painter().rect_filled(full, 0.0, theme::shade(0.5));
-            if let Some(r) = ctx.memory(|m| m.area_rect(id)) {
-                ui.painter().rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 1.0), pos2(r.right(), full.bottom())), 0.0, theme::menu_fill());
+            ui.painter().rect_filled(full, 0.0, theme::shade(0.5 * t));
+            if let Some(r) = rect.map(|r| r.translate(vec2(0.0, drop))) {
+                ui.painter().rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 1.0), pos2(r.right(), full.bottom().max(r.bottom()))), 0.0, theme::menu_fill());
             }
         });
         ctx.set_sublayer(scrim.response.layer_id, egui::LayerId::new(egui::Order::Foreground, id));
-    }
+        if let Some(r) = rect {
+            // Material 3's drag handle, 32 by 4, in the sheet's top margin.
+            let handle = Rect::from_center_size(pos2(r.center().x, r.top() + drop + 10.0), vec2(32.0, 4.0));
+            ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, id.with("handle"))).rect_filled(handle, 2.0, theme::glass(0.3));
+        }
+        drop
+    };
+    #[cfg(not(target_os = "android"))]
+    let drop = 0.0;
     let Some(rect) = ctx.memory(|m| m.area_rect(id)) else { return };
     // Set every frame, so the zoom's last frame leaves the menu at full size.
     let c = rect.center().to_vec2();
     let layer = egui::LayerId::new(egui::Order::Foreground, id);
-    ctx.set_transform_layer(layer, egui::emath::TSTransform::from_translation(c) * egui::emath::TSTransform::from_scaling(scale) * egui::emath::TSTransform::from_translation(-c));
+    ctx.set_transform_layer(layer, egui::emath::TSTransform::from_translation(c + vec2(0.0, drop)) * egui::emath::TSTransform::from_scaling(scale) * egui::emath::TSTransform::from_translation(-c));
     if let Some(glass) = look.glass.menu {
         // In the menu's own layer, before its frame, so it frosts all that's under the menu
         // and zooms with it. A layer of its own fell under Settings' sheet once the menu had

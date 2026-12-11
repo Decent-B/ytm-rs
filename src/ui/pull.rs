@@ -3,11 +3,11 @@
 //! the finger's speed, toward where the flick would have carried it. A touch-down catches it
 //! mid-way. Only touches count; a drag something else took (the seek line, a list) is theirs.
 
-use egui::{Event, Pos2, Rect, TouchId, TouchPhase};
+use egui::{Event, Pos2, Rect, TouchId, TouchPhase, Vec2};
 
 /// How far a finger goes before it's a pull, points: iOS's drag hysteresis.
 const SLOP: f32 = 10.0;
-/// How much steeper than sideways it goes, so a sideways drag isn't one.
+/// How much more along its way than across it goes, so a drag across isn't one.
 const STEEP: f32 = 1.5;
 /// How far a flick would carry on, seconds of its speed: UIScrollView's normal deceleration,
 /// 0.998 per millisecond, summed.
@@ -28,9 +28,9 @@ pub struct Pull {
 struct Finger {
     id: TouchId,
     from: Pos2,
-    /// Once it's a pull: `t` then, and the finger's height then.
+    /// Once it's a pull: `t` then, and how far along the finger was then.
     held: Option<(f32, f32)>,
-    /// Recent (time, height), for the speed at let-go.
+    /// Recent (time, how far along), for the speed at let-go.
     trail: Vec<(f64, f32)>,
 }
 
@@ -43,6 +43,8 @@ pub struct Feed<'a> {
     pub open: bool,
     /// How far a finger moves to take it from shut to open, points.
     pub extent: f32,
+    /// The way a finger moves to open it: up is `(0, -1)`.
+    pub axis: Vec2,
     /// Where a finger may start a pull.
     pub grab: &'a [Rect],
     /// Something else is dragging: the finger is theirs until it lifts.
@@ -61,27 +63,30 @@ impl Pull {
     pub fn step(&mut self, f: &Feed) -> Option<bool> {
         let mut rest = f.open;
         let mut changed = None;
+        let along = |p: Pos2| p.to_vec2().dot(f.axis);
+        let across = f.axis.rot90();
         for e in f.events {
             let Event::Touch { id, phase, pos, .. } = *e else { continue };
             match phase {
                 TouchPhase::Start if self.finger.is_none() && f.grab.iter().any(|r| r.contains(pos)) => {
                     // Caught where it is.
                     self.v = 0.0;
-                    self.finger = Some(Finger { id, from: pos, held: None, trail: vec![(f.now, pos.y)] });
+                    self.finger = Some(Finger { id, from: pos, held: None, trail: vec![(f.now, along(pos))] });
                 }
                 TouchPhase::Move => {
                     let Some(fi) = self.finger.as_mut().filter(|fi| fi.id == id) else { continue };
-                    fi.trail.push((f.now, pos.y));
+                    fi.trail.push((f.now, along(pos)));
                     fi.trail.retain(|(at, _)| f.now - at <= HISTORY);
                     match fi.held {
-                        Some((t0, y0)) => self.t = (t0 + (y0 - pos.y) / f.extent).clamp(0.0, 1.0),
+                        Some((t0, a0)) => self.t = (t0 + (along(pos) - a0) / f.extent).clamp(0.0, 1.0),
                         None => {
                             let d = pos - fi.from;
-                            if f.taken || (d.x.abs() >= SLOP && d.x.abs() * STEEP > d.y.abs()) {
+                            let (a, c) = (d.dot(f.axis).abs(), d.dot(across).abs());
+                            if f.taken || (c >= SLOP && c * STEEP > a) {
                                 self.finger = None;
-                            } else if d.y.abs() >= SLOP && d.y.abs() >= STEEP * d.x.abs() {
+                            } else if a >= SLOP && a >= STEEP * c {
                                 // From here, so it doesn't jump by the slop.
-                                fi.held = Some((self.t, pos.y));
+                                fi.held = Some((self.t, along(pos)));
                             }
                         }
                     }
@@ -89,8 +94,8 @@ impl Pull {
                 TouchPhase::End => {
                     let Some(fi) = self.finger.take_if(|fi| fi.id == id) else { continue };
                     if fi.held.is_some() {
-                        let (t0, y0) = fi.trail.first().copied().unwrap_or((f.now, pos.y));
-                        let speed = if f.now > t0 { (y0 - pos.y) / (f.now - t0) as f32 } else { 0.0 };
+                        let (t0, a0) = fi.trail.first().copied().unwrap_or((f.now, along(pos)));
+                        let speed = if f.now > t0 { (along(pos) - a0) / (f.now - t0) as f32 } else { 0.0 };
                         self.v = speed / f.extent;
                         rest = self.t + self.v * PROJECT > 0.5;
                         if rest != f.open {
@@ -138,7 +143,7 @@ mod tests {
     }
 
     fn feed<'a>(events: &'a [Event], now: f64, open: bool) -> Feed<'a> {
-        Feed { events, now, dt: 1.0 / 60.0, open, extent: 800.0, grab: std::slice::from_ref(&AREA), taken: false, settle: 0.5 }
+        Feed { events, now, dt: 1.0 / 60.0, open, extent: 800.0, axis: egui::vec2(0.0, -1.0), grab: std::slice::from_ref(&AREA), taken: false, settle: 0.5 }
     }
 
     /// A finger from `y` by `dy` over `secs`, a frame every 1/60 s; what letting go said.
@@ -234,6 +239,20 @@ mod tests {
         p.step(&feed(&[touch(TouchPhase::Start, 740.0)], 0.0, false));
         p.step(&Feed { taken: true, ..feed(&[touch(TouchPhase::Move, 700.0)], 0.02, false) });
         assert_eq!(p.step(&feed(&[touch(TouchPhase::End, 500.0)], 0.05, false)), None, "the seek line's");
+    }
+
+    #[test]
+    fn a_sheet_from_the_left_follows_a_finger_across() {
+        fn f(events: &[Event], now: f64) -> Feed<'_> {
+            Feed { axis: egui::vec2(1.0, 0.0), extent: 300.0, grab: &[Rect::EVERYTHING], ..feed(events, now, true) }
+        }
+        let at = |phase, x: f32| Event::Touch { device_id: TouchDeviceId(1), id: TouchId(1), phase, pos: pos2(x, 400.0), force: None };
+        let mut p = Pull { t: 1.0, ..Pull::default() };
+        p.step(&f(&[at(TouchPhase::Start, 250.0)], 0.0));
+        p.step(&f(&[at(TouchPhase::Move, 238.0)], 0.02));
+        p.step(&f(&[at(TouchPhase::Move, 190.0)], 0.04));
+        assert!((p.t - 1.0 + 48.0 / 300.0).abs() < 1e-4, "{}", p.t);
+        assert_eq!(p.step(&f(&[at(TouchPhase::End, 150.0)], 0.06)), Some(false), "flicked shut");
     }
 
     #[test]

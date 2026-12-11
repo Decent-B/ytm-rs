@@ -289,56 +289,94 @@ pub(super) fn pull_under(ctx: &egui::Context, slot: usize, id: egui::Id) {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<Grabs>(grabs_id()).under[slot] = Some(id));
 }
 
-/// How far up Now playing is, 0 to 1. A finger pulls it up from the mini player and down
-/// from anywhere on it that nothing else drags; a tap, Back or the chevron sends it on the
-/// same spring. Stepped once a frame, however often it's asked.
-pub(super) fn np_pull(app: &mut App, ctx: &egui::Context) -> f32 {
-    let id = egui::Id::unique("np-pull");
+/// A sheet a finger pulls (`pull`), kept under `key` and stepped once a frame however often
+/// it's asked: how far open it is, and `Some(open)` when a finger let it go toward the other
+/// end. `grab` says, from how far open it is, where a finger may take it.
+fn drive(ctx: &egui::Context, key: egui::Id, open: bool, extent: f32, axis: egui::Vec2, grab: impl FnOnce(f32) -> Vec<Rect>, taken: bool) -> (f32, Option<bool>) {
     let pass = ctx.cumulative_pass_nr();
-    let (mut p, stepped) = ctx.data(|d| d.get_temp::<(Pull, Option<u64>)>(id)).unwrap_or_default();
+    let (mut p, stepped) = ctx.data(|d| d.get_temp::<(Pull, Option<u64>)>(key)).unwrap_or_default();
     if stepped == Some(pass) {
-        return p.t;
+        return (p.t, None);
     }
-    let screen = ctx.viewport_rect();
-    let g = ctx.data(|d| d.get_temp::<Grabs>(grabs_id())).unwrap_or_default();
-    let sheet = (p.t > 0.0).then(|| screen.translate(vec2(0.0, screen.height() * (1.0 - p.t))).intersect(screen));
-    let grab: Vec<Rect> = g.mini.into_iter().chain(sheet).collect();
+    let grab = grab(p.t);
     let (events, now, dt) = ctx.input(|i| (i.events.clone(), i.time, i.stable_dt.min(1.0 / 30.0)));
     let feed = Feed {
         events: &events,
         now,
         dt,
-        open: app.np_open && app.current().is_some(),
-        extent: screen.height(),
+        open,
+        extent: extent.max(1.0),
+        axis,
         grab: &grab,
-        taken: ctx.dragged_id().is_some_and(|d| !g.under.contains(&Some(d))),
+        taken,
         // SwiftUI's default spring, at the listener's animation speed.
         settle: if theme::anim_off() { 0.0 } else { 0.5 / theme::anim_speed() },
     };
-    if let Some(open) = p.step(&feed)
+    let to = p.step(&feed);
+    if p.moving(to.unwrap_or(open)) {
+        ctx.request_repaint();
+    }
+    let t = p.t;
+    ctx.data_mut(|d| d.insert_temp(key, (p, Some(pass))));
+    (t, to)
+}
+
+/// How far up Now playing is, 0 to 1. A finger pulls it up from the mini player and down
+/// from anywhere on it that nothing else drags; a tap, Back or the chevron sends it on the
+/// same spring.
+pub(super) fn np_pull(app: &mut App, ctx: &egui::Context) -> f32 {
+    let screen = ctx.viewport_rect();
+    let g = ctx.data(|d| d.get_temp::<Grabs>(grabs_id())).unwrap_or_default();
+    let taken = ctx.dragged_id().is_some_and(|d| !g.under.contains(&Some(d)));
+    let open = app.np_open && app.current().is_some();
+    let sheet = |t: f32| (t > 0.0).then(|| screen.translate(vec2(0.0, screen.height() * (1.0 - t))).intersect(screen));
+    let (t, to) = drive(ctx, egui::Id::unique("np-pull"), open, screen.height(), vec2(0.0, -1.0), |t| g.mini.into_iter().chain(sheet(t)).collect(), taken);
+    if let Some(open) = to
         && app.current().is_some()
     {
         // `Action::OpenNowPlaying`, but now, so the spring heads there from this frame.
         app.np_open = open;
     }
-    if p.moving(app.np_open && app.current().is_some()) {
-        ctx.request_repaint();
-    }
-    let t = p.t;
-    ctx.data_mut(|d| d.insert_temp(id, (p, Some(pass))));
     t
+}
+
+/// How far a menu's bottom sheet (`widgets::sheet`) is up, 0 to 1: it slides up as it opens,
+/// and a finger pulls it down to close it, on Now playing's spring. `rect` is where it sits
+/// when up. Closes the menu once pulled away.
+pub(super) fn menu_pull(ctx: &egui::Context, id: egui::Id, rect: Rect) -> f32 {
+    let closing_id = id.with("closing");
+    let closing = ctx.data(|d| d.get_temp::<bool>(closing_id)).unwrap_or(false);
+    let (t, to) = drive(ctx, id.with("pull"), !closing, rect.height(), vec2(0.0, -1.0), |_| vec![rect], ctx.dragged_id().is_some());
+    let closing = closing || to == Some(false);
+    ctx.data_mut(|d| d.insert_temp(closing_id, closing));
+    if closing && t <= 0.001 {
+        egui::Popup::close_id(ctx, id);
+    }
+    t
+}
+
+/// Forget a closed menu's sheet, so it slides up again next time.
+pub(super) fn menu_pull_forget(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|d| {
+        d.remove::<(Pull, Option<u64>)>(id.with("pull"));
+        d.remove::<bool>(id.with("closing"));
+    });
 }
 
 /// From the left, over a scrim: the account, then what the desktop's sidebar has besides the
 /// pages the tabs go to.
 fn account_sheet(app: &mut App, ctx: &egui::Context, full: Rect, screen: Rect) {
     let open = ctx.data(|d| d.get_temp::<bool>(account_id())).unwrap_or(false);
-    let t = theme::anim_bool(ctx, "phone-account-t", open, 0.25);
+    let close = || ctx.data_mut(|d| d.insert_temp(account_id(), false));
+    let w = (screen.width() * 0.85).min(320.0);
+    // A finger anywhere pulls it back to the left, as with Now playing's sheet.
+    let (t, to) = drive(ctx, egui::Id::unique("phone-account-pull"), open, w, vec2(1.0, 0.0), |t| if t > 0.0 { vec![full] } else { vec![] }, ctx.dragged_id().is_some());
+    if to == Some(false) {
+        close();
+    }
     if t <= 0.0 {
         return;
     }
-    let close = || ctx.data_mut(|d| d.insert_temp(account_id(), false));
-    let w = (screen.width() * 0.85).min(320.0);
     let sheet = Rect::from_min_size(pos2(full.left() - w * (1.0 - t), full.top()), vec2(w + screen.left() - full.left(), full.height()));
     egui::Area::new(egui::Id::unique("phone-account-area")).order(egui::Order::Foreground).fixed_pos(full.min).show(ctx, |ui| {
         // Allocated, so the area spans the screen and a tap beside the sheet lands here.
