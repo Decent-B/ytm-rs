@@ -9,8 +9,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 : "${ANDROID_HOME:=$HOME/Android/Sdk}"
 : "${ANDROID_NDK_HOME:=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"
 export ANDROID_HOME ANDROID_NDK_HOME
+HOST=$(ls "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" | head -1)  # linux-x86_64 or darwin-x86_64
 # bindgen (rquickjs) uses the NDK's own libclang.
-export LIBCLANG_PATH=${LIBCLANG_PATH:-$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/lib}
+export LIBCLANG_PATH=${LIBCLANG_PATH:-$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST/lib}
 ABIS=${ABIS:-x86_64}
 PROFILE=${PROFILE:-dev}
 BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
@@ -28,7 +29,7 @@ mkdir -p "$CRATE" "$WORK/lib"
 for entry in "$ROOT"/*; do
     case $(basename "$entry") in Cargo.toml|Cargo.lock|target|temp) ;; *) ln -s "$entry" "$CRATE/" ;; esac
 done
-{ sed "/^\[package\]/a autobins = false" "$ROOT/Cargo.toml"; printf '\n[lib]\nname = "ytm_rs"\npath = "src/main.rs"\ncrate-type = ["cdylib"]\n'; } > "$CRATE/Cargo.toml"
+{ perl -pe 's/^\[package\]$/$&\nautobins = false/' "$ROOT/Cargo.toml"; printf '\n[lib]\nname = "ytm_rs"\npath = "src/main.rs"\ncrate-type = ["cdylib"]\n'; } > "$CRATE/Cargo.toml"
 cp "$ROOT/Cargo.lock" "$CRATE/"
 
 echo "== Rust ($PROFILE: $ABIS)"
@@ -39,9 +40,9 @@ CARGO_TARGET_DIR=$ROOT/target cargo ndk "${targets[@]}" -P 26 -o "$WORK/lib" \
 
 # openh264 (music videos) is C++: ship the NDK's C++ runtime when it's linked shared.
 for abi in $ABIS; do
-    if "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$WORK/lib/$abi/libytm_rs.so" | grep -q libc++_shared.so; then
+    if "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/$HOST/bin/llvm-readelf -d "$WORK/lib/$abi/libytm_rs.so" | grep -q libc++_shared.so; then
         case $abi in arm64-v8a) triple=aarch64-linux-android ;; x86_64) triple=x86_64-linux-android ;; esac
-        cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$triple/libc++_shared.so" "$WORK/lib/$abi/"
+        cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST/sysroot/usr/lib/$triple/libc++_shared.so" "$WORK/lib/$abi/"
     fi
 done
 
