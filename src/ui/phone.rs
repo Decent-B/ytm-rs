@@ -5,7 +5,7 @@
 
 use egui::{Align2, Color32, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 
-use super::pull::{Feed, Pull};
+use super::pull::{Feed, Pull, Slide, SlideFeed};
 use super::widgets::{self, icon_at, named, paint_cover, text_at};
 use super::{Action, App, LibTab, Page, shell};
 use crate::theme::{self, icon};
@@ -195,7 +195,11 @@ fn dock(app: &mut App, ui: &mut Ui, area: Rect, tabs_bottom: f32, tab: Tab) {
 
     if app.current().is_some() {
         let r = Rect::from_min_size(area.min + vec2(8.0, 0.0), vec2(area.width() - 16.0, MINI_H));
-        ui.ctx().data_mut(|d| d.get_temp_mut_or_default::<Grabs>(grabs_id()).mini = Some(r));
+        let layer = ui.layer_id();
+        ui.ctx().data_mut(|d| {
+            let g = d.get_temp_mut_or_default::<Grabs>(grabs_id());
+            (g.mini, g.layer) = (Some(r), Some(layer));
+        });
         mini_player(app, ui, r);
     }
 
@@ -245,16 +249,26 @@ fn mini_player(app: &mut App, ui: &mut Ui, r: Rect) {
     let Some(t) = app.current().cloned() else { return };
     let resp = ui.interact(r, ui.scope_id().with("phone-mini"), Sense::click());
     let resp = named(resp, crate::tr!("ui-open-now-playing"));
+    // Sideways it skips, as Spotify's: left to the next song, right to the one before, which
+    // then comes in from the other side.
+    let key = ui.scope_id().with("phone-mini-slide");
+    let (x, flung) = slide(ui.ctx(), key, ui.layer_id(), r, r.width() * 0.35, (true, true));
+    if let Some(way) = flung {
+        if way < 0.0 { app.next() } else { app.prev() }
+        slide_enter(ui.ctx(), key, -way * r.width() * 0.4);
+    }
     let fill = theme::lerp_color(app.accent_color(), Color32::BLACK, 0.72);
     ui.painter().rect_filled(r, 8.0, fill);
-    let art = Rect::from_min_size(pos2(r.left() + 8.0, r.center().y - 20.0), vec2(40.0, 40.0));
-    paint_cover(ui, art, &t.thumbs, 4.0, 1.0);
-
     let play = Rect::from_center_size(pos2(r.right() - 28.0, r.center().y), vec2(48.0, 48.0));
     let like = play.translate(vec2(-48.0, 0.0));
-    let text_w = like.left() - art.right() - 16.0;
-    text_at(ui, pos2(art.right() + 12.0, r.center().y - 18.0), &t.title, theme::semibold(14.0), theme::text(), text_w);
-    text_at(ui, pos2(art.right() + 12.0, r.center().y + 1.0), &t.artist_line(), theme::regular(12.0), theme::text_dim(), text_w);
+    // The song slides; its buttons stay.
+    let mut song = ui.new_child(UiBuilder::new().max_rect(r));
+    song.set_clip_rect(Rect::from_min_max(r.min, pos2(like.left(), r.bottom())).intersect(ui.clip_rect()));
+    let art = Rect::from_min_size(pos2(r.left() + 8.0 + x, r.center().y - 20.0), vec2(40.0, 40.0));
+    paint_cover(&song, art, &t.thumbs, 4.0, 1.0);
+    let text_w = like.left() - art.right() - 16.0 + x;
+    text_at(&song, pos2(art.right() + 12.0, r.center().y - 18.0), &t.title, theme::semibold(14.0), theme::text(), text_w);
+    text_at(&song, pos2(art.right() + 12.0, r.center().y + 1.0), &t.artist_line(), theme::regular(12.0), theme::text_dim(), text_w);
 
     let liked = app.heard_liked();
     let lresp = named(ui.interact(like, ui.scope_id().with("phone-mini-like"), Sense::click()), if liked { crate::tr!("ui-unlike") } else { crate::tr!("ui-like") });
@@ -295,6 +309,8 @@ struct Grabs {
     mini: Option<Rect>,
     /// What only swallows input under the finger: the dock (0) and Now playing's sheet (1).
     under: [Option<egui::Id>; 2],
+    /// The dock's layer.
+    layer: Option<egui::LayerId>,
 }
 
 fn grabs_id() -> egui::Id {
@@ -309,14 +325,15 @@ pub(super) fn pull_under(ctx: &egui::Context, slot: usize, id: egui::Id) {
 /// A sheet a finger pulls (`pull`), kept under `key` and stepped once a frame however often
 /// it's asked: how far open it is, and `Some(open)` when a finger let it go toward the other
 /// end. `grab` says, from how far open it is, where a finger may take it.
-fn drive(ctx: &egui::Context, key: egui::Id, open: bool, extent: f32, axis: egui::Vec2, grab: impl FnOnce(f32) -> Vec<Rect>, taken: bool) -> (f32, Option<bool>) {
+#[allow(clippy::too_many_arguments)]
+fn drive(ctx: &egui::Context, key: egui::Id, layers: &[egui::LayerId], open: bool, extent: f32, axis: egui::Vec2, grab: impl FnOnce(f32) -> Vec<Rect>, taken: bool) -> (f32, Option<bool>) {
     let pass = ctx.cumulative_pass_nr();
     let (mut p, stepped) = ctx.data(|d| d.get_temp::<(Pull, Option<u64>)>(key)).unwrap_or_default();
     if stepped == Some(pass) {
         return (p.t, None);
     }
     let grab = grab(p.t);
-    let (events, now, dt) = ctx.input(|i| (i.events.clone(), i.time, i.stable_dt.min(1.0 / 30.0)));
+    let (events, now, dt) = touches_on(ctx, layers);
     let feed = Feed {
         events: &events,
         now,
@@ -338,6 +355,42 @@ fn drive(ctx: &egui::Context, key: egui::Id, open: bool, extent: f32, axis: egui
     (t, to)
 }
 
+/// This frame's input, less any touch that lands where none of `layers` is on top: what's
+/// covered (by Now playing, a menu, a sheet) doesn't take a finger meant for what covers it.
+fn touches_on(ctx: &egui::Context, layers: &[egui::LayerId]) -> (Vec<egui::Event>, f64, f32) {
+    let (mut events, now, dt) = ctx.input(|i| (i.events.clone(), i.time, i.stable_dt.min(1.0 / 30.0)));
+    // The pages and the dock are on the background, which isn't an area.
+    events.retain(|e| match e {
+        egui::Event::Touch { phase: egui::TouchPhase::Start, pos, .. } => layers.contains(&ctx.layer_id_at(*pos).unwrap_or_else(egui::LayerId::background)),
+        _ => true,
+    });
+    (events, now, dt)
+}
+
+/// A finger sliding `area` sideways (`pull::Slide`), kept under `key` and stepped once a
+/// frame: how far off its place it is, and which way it was flung, if far enough (`reach`).
+pub(super) fn slide(ctx: &egui::Context, key: egui::Id, layer: egui::LayerId, area: Rect, reach: f32, ways: (bool, bool)) -> (f32, Option<f32>) {
+    let pass = ctx.cumulative_pass_nr();
+    let (mut s, stepped) = ctx.data(|d| d.get_temp::<(Slide, Option<u64>)>(key)).unwrap_or_default();
+    if stepped == Some(pass) {
+        return (s.x, None);
+    }
+    let (events, now, dt) = touches_on(ctx, &[layer]);
+    let settle = if theme::anim_off() { 0.0 } else { 0.5 / theme::anim_speed() };
+    let flung = s.step(&SlideFeed { events: &events, now, dt, area, reach, ways, settle });
+    if s.moving() {
+        ctx.request_repaint();
+    }
+    let x = s.x;
+    ctx.data_mut(|d| d.insert_temp(key, (s, Some(pass))));
+    (x, flung)
+}
+
+/// Put the slide under `key` `x` off its place, to come in from there.
+fn slide_enter(ctx: &egui::Context, key: egui::Id, x: f32) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<(Slide, Option<u64>)>(key).0.enter_from(x));
+}
+
 /// How far up Now playing is, 0 to 1. A finger pulls it up from the mini player and down
 /// from anywhere on it that nothing else drags; a tap, Back or the chevron sends it on the
 /// same spring.
@@ -347,7 +400,8 @@ pub(super) fn np_pull(app: &mut App, ctx: &egui::Context) -> f32 {
     let taken = ctx.dragged_id().is_some_and(|d| !g.under.contains(&Some(d)));
     let open = app.np_open && app.current().is_some();
     let sheet = |t: f32| (t > 0.0).then(|| screen.translate(vec2(0.0, screen.height() * (1.0 - t))).intersect(screen));
-    let (t, to) = drive(ctx, egui::Id::unique("np-pull"), open, screen.height(), vec2(0.0, -1.0), |t| g.mini.into_iter().chain(sheet(t)).collect(), taken);
+    let layers = [g.layer.unwrap_or_else(egui::LayerId::background), super::nowplaying::layer()];
+    let (t, to) = drive(ctx, egui::Id::unique("np-pull"), &layers, open, screen.height(), vec2(0.0, -1.0), |t| g.mini.into_iter().chain(sheet(t)).collect(), taken);
     if let Some(open) = to
         && app.current().is_some()
     {
@@ -363,7 +417,7 @@ pub(super) fn np_pull(app: &mut App, ctx: &egui::Context) -> f32 {
 pub(super) fn menu_pull(ctx: &egui::Context, id: egui::Id, rect: Rect) -> f32 {
     let closing_id = id.with("closing");
     let closing = ctx.data(|d| d.get_temp::<bool>(closing_id)).unwrap_or(false);
-    let (t, to) = drive(ctx, id.with("pull"), !closing, rect.height(), vec2(0.0, -1.0), |_| vec![rect], ctx.dragged_id().is_some());
+    let (t, to) = drive(ctx, id.with("pull"), &[egui::LayerId::new(egui::Order::Foreground, id)], !closing, rect.height(), vec2(0.0, -1.0), |_| vec![rect], ctx.dragged_id().is_some());
     let closing = closing || to == Some(false);
     ctx.data_mut(|d| d.insert_temp(closing_id, closing));
     if closing && t <= 0.001 {
@@ -387,7 +441,7 @@ fn account_sheet(app: &mut App, ctx: &egui::Context, full: Rect, screen: Rect) {
     let close = || ctx.data_mut(|d| d.insert_temp(account_id(), false));
     let w = (screen.width() * 0.85).min(320.0);
     // A finger anywhere pulls it back to the left, as with Now playing's sheet.
-    let (t, to) = drive(ctx, egui::Id::unique("phone-account-pull"), open, w, vec2(1.0, 0.0), |t| if t > 0.0 { vec![full] } else { vec![] }, ctx.dragged_id().is_some());
+    let (t, to) = drive(ctx, egui::Id::unique("phone-account-pull"), &[egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("phone-account-area"))], open, w, vec2(1.0, 0.0), |t| if t > 0.0 { vec![full] } else { vec![] }, ctx.dragged_id().is_some());
     if to == Some(false) {
         close();
     }

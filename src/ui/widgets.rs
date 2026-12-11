@@ -1873,6 +1873,28 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     if !ui.is_rect_visible(rect) {
         return base;
     }
+    // On a phone a finger slides the row, as Spotify's: right adds the song to the queue; in
+    // the queue, left takes it out. What it'll do shows in the gap it leaves.
+    #[cfg(target_os = "android")]
+    let rect = {
+        let ways = if o.queue_remove.is_some() { (true, false) } else { (false, true) };
+        let (x, flung) = super::phone::slide(ui.ctx(), base.id.with("slide"), ui.layer_id(), rect, rect.width() * 0.3, ways);
+        let gap = if x > 0.0 { Rect::from_min_max(rect.min, pos2(rect.left() + x, rect.bottom())) } else { Rect::from_min_max(pos2(rect.right() + x, rect.top()), rect.max) };
+        if x != 0.0 {
+            let (glyph, fill) = if x > 0.0 { (icon::LIST_MUSIC, theme::glass(0.16)) } else { (icon::TRASH_2, theme::with_alpha(theme::RED, 0.8)) };
+            ui.painter().rect_filled(gap, 0.0, fill);
+            let at = if x > 0.0 { pos2(gap.left() + 28.0, gap.center().y) } else { pos2(gap.right() - 28.0, gap.center().y) };
+            if gap.width() > 44.0 {
+                icon_at(ui, at, glyph, 22.0, theme::text());
+            }
+        }
+        match (flung, o.queue_remove) {
+            (Some(w), _) if w > 0.0 => acts.push(Action::Enqueue(t.clone())),
+            (Some(_), Some(i)) => acts.push(Action::QueueRemove(i)),
+            _ => {}
+        }
+        rect.translate(vec2(x, 0.0))
+    };
     // While dragging, only the drop place should show. Not from the press: the row's drag
     // grip counts as dragged from then, which hid a hover-only ⋮ before its click landed.
     let hovered = pointer_on(&base) && (ui.ctx().dragged_id().is_none() || !ui.input(|i| i.pointer.is_decidedly_dragging()));

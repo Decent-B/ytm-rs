@@ -108,26 +108,122 @@ impl Pull {
             }
         }
         if self.finger.is_none() {
-            self.settle(if rest { 1.0 } else { 0.0 }, f.dt, f.settle);
+            settle(&mut self.t, &mut self.v, if rest { 1.0 } else { 0.0 }, f.dt, f.settle, 1e-3);
         }
         changed
     }
+}
 
-    /// Toward `to`, on a critically damped spring of perceptual duration `secs` (SwiftUI's
-    /// `spring(duration:bounce: 0)`), solved exactly so a long frame can't blow it up.
-    fn settle(&mut self, to: f32, dt: f32, secs: f32) {
-        let w = std::f32::consts::TAU / secs.max(1e-3);
-        let (x0, v0) = (self.t - to, self.v);
-        let b = v0 + w * x0;
-        let decay = (-w * dt).exp();
-        let mut x = (x0 + b * dt) * decay;
-        self.v = (b - w * (x0 + b * dt)) * decay;
-        // A fast flick toward the end would carry it past; there it stops.
-        if secs <= 0.0 || (x.abs() < 1e-3 && self.v.abs() < 1e-2) || (x0 != 0.0 && x.signum() != x0.signum()) {
-            x = 0.0;
-            self.v = 0.0;
+/// `x` toward `to`, at speed `v`, on a critically damped spring of perceptual duration `secs`
+/// (SwiftUI's `spring(duration:bounce: 0)`), solved exactly so a long frame can't blow it up.
+/// Within `still` of `to`, and barely moving, it's there.
+fn settle(x: &mut f32, v: &mut f32, to: f32, dt: f32, secs: f32, still: f32) {
+    let w = std::f32::consts::TAU / secs.max(1e-3);
+    let x0 = *x - to;
+    let b = *v + w * x0;
+    let decay = (-w * dt).exp();
+    let mut off = (x0 + b * dt) * decay;
+    *v = (b - w * (x0 + b * dt)) * decay;
+    // A fast flick toward the end would carry it past; there it stops.
+    if secs <= 0.0 || (off.abs() < still && v.abs() < still * 10.0) || (x0 != 0.0 && off.signum() != x0.signum()) {
+        off = 0.0;
+        *v = 0.0;
+    }
+    *x = to + off;
+}
+
+/// A finger sliding something sideways off its place, a row or the mini player, as Spotify's
+/// swipes: it follows the finger once the finger is clearly going sideways, and let go it
+/// springs back, having said which way it was flung if it went far enough.
+#[derive(Clone, Default)]
+pub struct Slide {
+    /// How far off its place, points: right is positive.
+    pub x: f32,
+    v: f32,
+    finger: Option<Finger>,
+}
+
+/// One frame's input for a [`Slide`].
+pub struct SlideFeed<'a> {
+    pub events: &'a [Event],
+    pub now: f64,
+    pub dt: f32,
+    /// Where a finger may start one.
+    pub area: Rect,
+    /// How far, flick included, a finger takes it for that to count.
+    pub reach: f32,
+    /// Which ways it goes: left, right.
+    pub ways: (bool, bool),
+    pub settle: f32,
+}
+
+impl Slide {
+    /// Whether a finger holds it or it's still on its way back.
+    pub fn moving(&self) -> bool {
+        self.finger.is_some() || self.x != 0.0
+    }
+
+    /// Whether a finger has it, so whatever's under shouldn't take the touch as a tap.
+    pub fn held(&self) -> bool {
+        self.finger.as_ref().is_some_and(|fi| fi.held.is_some())
+    }
+
+    /// One frame: `Some(1.0)` when flung far enough right, `Some(-1.0)` left.
+    pub fn step(&mut self, f: &SlideFeed) -> Option<f32> {
+        let mut flung = None;
+        for e in f.events {
+            let Event::Touch { id, phase, pos, .. } = *e else { continue };
+            match phase {
+                TouchPhase::Start if self.finger.is_none() && f.area.contains(pos) => {
+                    self.finger = Some(Finger { id, from: pos, held: None, trail: vec![(f.now, pos.x)] });
+                }
+                TouchPhase::Move => {
+                    let Some(fi) = self.finger.as_mut().filter(|fi| fi.id == id) else { continue };
+                    fi.trail.push((f.now, pos.x));
+                    fi.trail.retain(|(at, _)| f.now - at <= HISTORY);
+                    match fi.held {
+                        Some((x0, from)) => {
+                            let x = x0 + pos.x - from;
+                            self.x = x.clamp(if f.ways.0 { f32::MIN } else { 0.0 }, if f.ways.1 { f32::MAX } else { 0.0 });
+                        }
+                        None => {
+                            let d = pos - fi.from;
+                            if d.y.abs() >= SLOP && d.y.abs() * STEEP > d.x.abs() {
+                                // Scrolling the list, not this.
+                                self.finger = None;
+                            } else if d.x.abs() >= SLOP && d.x.abs() >= STEEP * d.y.abs() {
+                                self.v = 0.0;
+                                fi.held = Some((self.x, pos.x));
+                            }
+                        }
+                    }
+                }
+                TouchPhase::End => {
+                    let Some(fi) = self.finger.take_if(|fi| fi.id == id) else { continue };
+                    if fi.held.is_some() {
+                        let (t0, x0) = fi.trail.first().copied().unwrap_or((f.now, pos.x));
+                        self.v = if f.now > t0 { (pos.x - x0) / (f.now - t0) as f32 } else { 0.0 };
+                        let thrown = self.x + self.v * PROJECT;
+                        if thrown.abs() >= f.reach && self.x.signum() == thrown.signum() && self.x != 0.0 {
+                            flung = Some(thrown.signum());
+                        }
+                    }
+                }
+                TouchPhase::Cancel if self.finger.as_ref().is_some_and(|fi| fi.id == id) => self.finger = None,
+                _ => {}
+            }
         }
-        self.t = to + x;
+        if !self.held() {
+            settle(&mut self.x, &mut self.v, 0.0, f.dt, f.settle, 0.5);
+        }
+        flung
+    }
+
+    /// Put it `x` off its place, with nothing holding it, to spring in from there: what's come
+    /// in place of what was flung away arrives from the other side.
+    pub fn enter_from(&mut self, x: f32) {
+        self.x = x;
+        self.v = 0.0;
     }
 }
 
@@ -253,6 +349,43 @@ mod tests {
         p.step(&f(&[at(TouchPhase::Move, 190.0)], 0.04));
         assert!((p.t - 1.0 + 48.0 / 300.0).abs() < 1e-4, "{}", p.t);
         assert_eq!(p.step(&f(&[at(TouchPhase::End, 150.0)], 0.06)), Some(false), "flicked shut");
+    }
+
+    fn sfeed(events: &[Event], now: f64) -> SlideFeed<'_> {
+        SlideFeed { events, now, dt: 1.0 / 60.0, area: AREA, reach: 120.0, ways: (true, true), settle: 0.5 }
+    }
+
+    /// A finger from `x` by (`dx`, `dy`) over `secs`; which way it was flung, if it was.
+    fn slide(s: &mut Slide, x: f32, dx: f32, dy: f32, secs: f64) -> Option<f32> {
+        let at = |phase, x: f32, y: f32| [Event::Touch { device_id: TouchDeviceId(1), id: TouchId(1), phase, pos: pos2(x, y), force: None }];
+        let mut out = s.step(&sfeed(&at(TouchPhase::Start, x, 730.0), 0.0));
+        let n = (secs * 60.0).ceil() as usize;
+        for i in 1..=n {
+            let k = i as f32 / n as f32;
+            out = out.or(s.step(&sfeed(&at(TouchPhase::Move, x + dx * k, 730.0 + dy * k), i as f64 / 60.0)));
+        }
+        out.or(s.step(&sfeed(&at(TouchPhase::End, x + dx, 730.0 + dy), n as f64 / 60.0)))
+    }
+
+    #[test]
+    fn a_slide_follows_sideways_and_says_which_way_it_was_flung() {
+        let mut s = Slide::default();
+        assert_eq!(slide(&mut s, 100.0, 90.0, 4.0, 0.1), Some(1.0), "a flick right");
+        let mut s = Slide::default();
+        assert_eq!(slide(&mut s, 300.0, -200.0, 0.0, 1.0), Some(-1.0), "a slow, long one left");
+        let mut s = Slide::default();
+        assert_eq!(slide(&mut s, 100.0, 40.0, 0.0, 1.0), None, "short and slow");
+        for _ in 0..120 {
+            s.step(&sfeed(&[], 0.0));
+        }
+        assert_eq!((s.x, s.moving()), (0.0, false), "back in its place");
+    }
+
+    #[test]
+    fn a_slide_leaves_a_scroll_alone() {
+        let mut s = Slide::default();
+        assert_eq!(slide(&mut s, 100.0, 30.0, 200.0, 0.2), None);
+        assert_eq!(s.x, 0.0);
     }
 
     #[test]
